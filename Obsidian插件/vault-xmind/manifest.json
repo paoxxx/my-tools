@@ -1,0 +1,9 @@
+{
+  "id": "vault-xmind",
+  "name": "Vault XMind",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "像 XMind 一样以思维导图查看、新建、重命名、拖拽移动 Obsidian 文件夹和笔记。",
+  "author": "Custom",
+  "isDesktopOnly": false
+}

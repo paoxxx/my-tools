@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>NotePro-Next 侧边栏</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' file: data:; script-src 'self'">
+<link rel="stylesheet" href="../src/vendor/fonts/fonts.css">
+<link rel="stylesheet" href="../src/vendor/icons/tabler-icons.min.css">
+<link rel="stylesheet" href="sidebar.css">
+</head>
+<body>
+<div id="sb-shell">
+  <div class="sb-top">
+    <div class="sb-tabs" role="tablist" aria-label="侧边栏分类">
+      <button class="sb-tab" data-sb="notes" role="tab" aria-selected="false"><i class="ti ti-notes"></i> 笔记</button>
+      <button class="sb-tab on" data-sb="videos" role="tab" aria-selected="true"><i class="ti ti-movie"></i> 视频</button>
+    </div>
+    <button id="btn-sb-close" class="sb-close" title="收起侧边栏 (Esc)"><i class="ti ti-x"></i></button>
+  </div>
+
+  <div id="sb-notes-pane" class="sb-pane" hidden>
+    <button id="btn-sb-new" class="sb-new"><i class="ti ti-plus"></i> 新建笔记</button>
+    <div id="sb-notelist" class="sb-list"></div>
+  </div>
+
+  <div id="sb-videos-pane" class="sb-pane">
+    <div class="vid-dir-bar">
+      <span class="vid-dir-name" id="sb-vid-dir-name">recordings</span>
+      <button class="vid-dir-btn" id="btn-sb-vid-refresh" title="刷新视频列表"><i class="ti ti-refresh"></i></button>
+      <button class="vid-dir-btn" id="btn-sb-vid-dir" title="更改视频保存位置"><i class="ti ti-folder-cog"></i></button>
+      <button class="vid-dir-btn" id="btn-sb-vid-open" title="在访达中打开"><i class="ti ti-folder-open"></i></button>
+      <button class="vid-dir-btn" id="btn-sb-vid-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
+    </div>
+    <div id="sb-videolist" class="sb-list"></div>
+    <div id="sb-sel-bar" hidden>
+      <span id="sb-sel-count">已选 0 个</span>
+      <div class="sb-sel-acts">
+        <button id="btn-sb-copy" class="sb-sel-copy" title="复制选中视频（⌘C，微信 ⌘V 直接发送）"><i class="ti ti-copy"></i> 复制</button>
+        <button id="btn-sb-clear-sel" class="sb-sel-clear" title="取消选择 (Esc)"><i class="ti ti-x"></i></button>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="sb-marquee" hidden aria-hidden="true"></div>
+<div id="sb-toast" aria-live="polite"></div>
+<div id="fast-tip" role="tooltip" aria-hidden="true"></div>
+<script src="sidebar.js"></script>
+</body>
+</html>

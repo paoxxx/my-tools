@@ -1,0 +1,9 @@
+node_modules/
+work/
+outputs/
+versions/*
+!versions/.gitkeep
+build/electron-v*-darwin-*.zip
+.DS_Store
+*.log
+

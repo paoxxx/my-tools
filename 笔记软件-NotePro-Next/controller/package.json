@@ -1,0 +1,6 @@
+{
+  "name": "notepro-next-controller",
+  "productName": "NotePro-Next 控制器",
+  "main": "main.js",
+  "private": true
+}

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>NotePro-Next 控制器</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'self'">
+<link rel="stylesheet" href="../src/vendor/fonts/fonts.css">
+<link rel="stylesheet" href="../src/vendor/icons/tabler-icons.min.css">
+<link rel="stylesheet" href="controller.css">
+</head>
+<body>
+<div id="shell">
+  <div id="shell-scroll">
+    <div id="clockbar" aria-label="系统时间与讲课计时器">
+      <div class="clock-stack">
+        <div id="clock-now" class="clock-num" title="当前系统时间">00:00:00</div>
+        <div class="clock-dash" aria-hidden="true"></div>
+        <div id="clock-elapsed" class="clock-num" title="讲课计时">00:00:00</div>
+      </div>
+      <div class="clock-actions">
+        <button id="btn-clock-action" class="clock-btn" title="开始计时" aria-label="开始计时" aria-pressed="false"><i class="ti ti-player-play"></i></button>
+      </div>
+    </div>
+    <div id="bar">
+      <div id="tools"></div>
+      <div class="bar-end">
+        <button id="btn-manage" class="tool manage" title="调整工具栏（20 快捷槽 | 3 固定槽）"><i class="ti ti-adjustments-horizontal"></i></button>
+        <button id="btn-more" class="tool more" title="杂项与设置"><i class="ti ti-dots"></i></button>
+        <button id="btn-pin" class="tool pin" title="同层联动中（点击强制置顶）" aria-pressed="false"><i class="ti ti-pinned-off"></i></button>
+      </div>
+    </div>
+    <div id="options"></div>
+    <div id="offline" hidden>
+      <span>正在等待连接 NotePro-Next…</span>
+      <button id="btn-launch-main">打开主软件</button>
+    </div>
+    <div id="panel" hidden></div>
+  </div>
+</div>
+<div id="resize-layer" aria-hidden="true">
+  <div class="rz rz-n" data-dir="n"></div>
+  <div class="rz rz-s" data-dir="s"></div>
+  <div class="rz rz-e" data-dir="e"></div>
+  <div class="rz rz-w" data-dir="w"></div>
+  <div class="rz rz-nw" data-dir="nw"></div>
+  <div class="rz rz-ne" data-dir="ne"></div>
+  <div class="rz rz-sw" data-dir="sw"></div>
+  <div class="rz rz-se" data-dir="se"></div>
+</div>
+<div id="fast-tip" role="tooltip" aria-hidden="true"></div>
+<div id="mini-toast"></div>
+<script src="controller.js"></script>
+</body>
+</html>

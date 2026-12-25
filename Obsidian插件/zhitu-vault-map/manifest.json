@@ -1,0 +1,9 @@
+{
+  "id": "zhitu-vault-map",
+  "name": "枝图",
+  "version": "1.0.1",
+  "minAppVersion": "1.7.2",
+  "description": "用括号图或树形图浏览文件夹和 Markdown 笔记，搜索定位、新建、重命名和移动节点。",
+  "author": "枝图 · 本地版",
+  "isDesktopOnly": true
+}

@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>红书备忘录</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- macOS Unified Top Bar -->
+  <header class="mac-topbar">
+    <div class="topbar-left">
+      <button id="btn-toggle-left" class="icon-pill active" title="切换文件夹与备忘录列表 (⌘1)">
+        <svg viewBox="0 0 20 20" fill="none"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5" stroke="currentColor" stroke-width="1.5"/><path d="M7.5 3.5V16.5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>列表</span>
+      </button>
+      <button id="btn-new-note-top" class="icon-pill" title="新建备忘录 (⌘N)">
+        <svg viewBox="0 0 20 20" fill="none"><path d="M10 4.5V15.5M4.5 10H15.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span>新建</span>
+      </button>
+    </div>
+
+    <div class="topbar-center">
+      <span class="spec-badge" id="spec-badge">iPhone 16 Pro Max · 文字 110%</span>
+      <button id="btn-toggle-guides" class="icon-pill active" title="在编辑区显示智能分页参考线 (⌘G)">
+        <svg viewBox="0 0 20 20" fill="none"><rect x="4" y="2.5" width="12" height="15" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M4 10H16" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.5 2"/></svg>
+        <span>分页参考线</span>
+      </button>
+      <span class="page-count-pill" id="live-page-count">预计 1 张</span>
+    </div>
+
+    <div class="topbar-right">
+      <button id="btn-open-export" class="xhs-export-btn" title="智能切图与截图导出工作台 (⌘E)">
+        <svg viewBox="0 0 20 20" fill="none"><rect x="3.5" y="2.5" width="13" height="15" rx="2.5" stroke="currentColor" stroke-width="1.6"/><path d="M7 10.5L10 7.5L13 10.5M10 7.5V14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>智能切图导出</span>
+      </button>
+      <button id="btn-toggle-right" class="icon-pill active" title="切换附件与 Emoji 侧边栏 (⌘2)">
+        <svg viewBox="0 0 20 20" fill="none"><path d="M12.8 5.2L6.9 11.1C5.9 12.1 5.9 13.7 6.9 14.7C7.9 15.7 9.5 15.7 10.5 14.7L16.1 9.1C17.6 7.6 17.6 5.2 16.1 3.7C14.6 2.2 12.2 2.2 10.7 3.7L5.1 9.3C3.1 11.3 3.1 14.5 5.1 16.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>附件 / Emoji</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main 3-Pane Studio -->
+  <main class="studio-layout">
+    <!-- Left Sidebar: Folders + Notes List -->
+    <aside id="left-sidebar" class="left-sidebar">
+      <!-- Folders Section -->
+      <section class="folders-pane">
+        <div class="pane-header">
+          <span class="pane-title">文件夹</span>
+          <button id="btn-add-folder" class="mini-icon-btn" title="新建文件夹">
+            <svg viewBox="0 0 18 18" fill="none"><path d="M9 4V14M4 9H14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <ul id="folder-list" class="folder-list"></ul>
+      </section>
+
+      <!-- Notes List Section -->
+      <section class="notes-pane">
+        <div class="pane-header">
+          <span class="pane-title" id="current-folder-title">iCloud全部备忘录</span>
+          <span class="pane-count" id="notes-count">0</span>
+        </div>
+        <div class="search-box">
+          <svg viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/><path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <input id="note-search-input" type="text" placeholder="搜索备忘录…" />
+        </div>
+        <div id="notes-list" class="notes-list"></div>
+      </section>
+    </aside>
+
+    <!-- Center Stage: iPhone 16 Pro Max Authentic Notes Editor -->
+    <section class="center-stage" id="center-stage">
+      <div class="iphone-shell" id="iphone-shell">
+        <!-- iOS Status Bar (Editor-only chrome, excluded from 3:4 export) -->
+        <div class="ios-statusbar" title="仅用于编辑预览，导出 3:4 图片时自动剔除">
+          <span class="ios-time" id="ios-clock">14:41</span>
+          <div class="ios-island"></div>
+          <div class="ios-indicators">
+            <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 9.6a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4zm-3.2-2.2a4.6 4.6 0 0 1 6.4 0 .75.75 0 0 1-1.05 1.07 3.1 3.1 0 0 0-4.3 0 .75.75 0 0 1-1.05-1.07zm-2.6-2.6a8.2 8.2 0 0 1 11.6 0 .75.75 0 1 1-1.06 1.06 6.7 6.7 0 0 0-9.48 0 .75.75 0 1 1-1.06-1.06z"/></svg>
+            <div class="ios-battery"><span>98</span></div>
+          </div>
+        </div>
+
+        <!-- iOS Notes Navigation Bar (Excluded from 3:4 export) -->
+        <div class="ios-navbar">
+          <button id="ios-back-btn" class="ios-nav-back" title="展开/收起文件夹与备忘录列表">
+            <svg width="13" height="21" viewBox="0 0 13 21" fill="none"><path d="M10.5 2.5L2.5 10.5L10.5 18.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="ios-nav-folder-name">iCloud全部备忘录</span>
+          </button>
+          <div class="ios-nav-actions">
+            <button id="ios-share-btn" class="ios-nav-icon" title="导出小红书 3:4 高清图片 (⌘E)">
+              <svg width="21" height="22" viewBox="0 0 22 23" fill="none"><path d="M11 14V2.5M11 2.5L7 6.5M11 2.5L15 6.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 9.5H5C3.9 9.5 3 10.4 3 11.5V19C3 20.1 3.9 21 5 21H17C18.1 21 19 20.1 19 19V11.5C19 10.4 18.1 9.5 17 9.5H15.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+            <button id="ios-more-btn" class="ios-nav-icon" title="更多笔记选项">
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.7"/><circle cx="8" cy="12" r="1.25" fill="currentColor"/><circle cx="12" cy="12" r="1.25" fill="currentColor"/><circle cx="16" cy="12" r="1.25" fill="currentColor"/></svg>
+            </button>
+          </div>
+
+          <!-- Popover menu for "..." -->
+          <div id="ios-more-popover" class="floating-popover hidden">
+            <button class="pop-item" id="pop-toggle-timestamp"><span>隐藏/显示顶部时间</span><span class="pop-check" id="pop-ts-state">开</span></button>
+            <button class="pop-item" id="pop-refresh-timestamp"><span>将时间更新为现在</span></button>
+            <button class="pop-item" id="pop-pin-note"><span>置顶 / 取消置顶</span></button>
+            <button class="pop-item" id="pop-duplicate-note"><span>创建副本</span></button>
+            <div class="pop-sep"></div>
+            <button class="pop-item danger" id="pop-delete-note"><span>删除此备忘录</span></button>
+          </div>
+        </div>
+
+        <!-- Scrollable Pure Note Content Area (Exact 440px width, 110% iOS typography) -->
+        <div class="note-scroll-viewport" id="note-scroll-viewport">
+          <div class="note-canvas" id="note-canvas">
+            <!-- 3:4 Live Page Break Overlay -->
+            <div class="slice-guides-overlay" id="slice-guides-overlay"></div>
+
+            <!-- Centered iOS Timestamp -->
+            <div class="note-timestamp-wrap" id="note-timestamp-wrap">
+              <span id="note-timestamp" class="note-timestamp" contenteditable="true" spellcheck="false" title="点击可直接修改显示的日期时间">2026年12月24日 14:52</span>
+            </div>
+
+            <!-- Left-Margin Hover Drag Handle for Paragraph Reordering (Outside contenteditable, excluded from export) -->
+            <button id="para-drag-handle" class="para-drag-handle hidden" type="button" title="按住上下拖动，调整本段文字位置（可拖到图片上下方）">
+              <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+                <circle cx="3" cy="3" r="1.2"/><circle cx="7" cy="3" r="1.2"/>
+                <circle cx="3" cy="7" r="1.2"/><circle cx="7" cy="7" r="1.2"/>
+                <circle cx="3" cy="11" r="1.2"/><circle cx="7" cy="11" r="1.2"/>
+              </svg>
+            </button>
+            <div id="block-drop-indicator" class="block-drop-indicator hidden"></div>
+
+            <!-- Unified Continuous Editable Document (Text / Checklist / Embedded Image Blocks) -->
+            <div id="note-blocks" class="note-blocks" contenteditable="true" spellcheck="false"></div>
+
+            <!-- Bottom tap area to add new paragraph -->
+            <div id="note-bottom-tap" class="note-bottom-tap"></div>
+          </div>
+        </div>
+
+        <!-- Floating Format Bar (Toggled by bottom button #3) -->
+        <div id="format-popover" class="format-bar hidden">
+          <button class="fmt-btn" data-block-style="title" title="首行大标题 (Markdown: # 空格)">标题</button>
+          <button class="fmt-btn" data-block-style="heading" title="章节小标题 (Markdown: ## 空格)">小标题</button>
+          <button class="fmt-btn" data-block-style="body" title="常规正文">正文</button>
+          <button class="fmt-btn" data-block-style="quote" title="引用块 (Markdown: > 空格)">引用</button>
+          <span class="fmt-sep"></span>
+          <button class="fmt-btn fmt-icon" data-inline="bold" title="加粗 (⌘B 或 **文字**)"><b>B</b></button>
+          <button class="fmt-btn fmt-icon" data-inline="italic" title="斜体 (⌘I 或 *文字*)"><i>I</i></button>
+          <button class="fmt-btn fmt-icon" data-inline="underline" title="下划线 (⌘U)"><u>U</u></button>
+          <button class="fmt-btn fmt-icon" data-inline="strikeThrough" title="删除线 (~~文字~~)"><s>S</s></button>
+          <button class="fmt-btn fmt-icon fmt-mark" id="fmt-highlight" title="荧光高亮 (==文字==)">亮</button>
+          <span class="fmt-sep"></span>
+          <button class="fmt-btn fmt-md" id="fmt-convert-md" title="把本篇中尚未转换的 Markdown 符号一键排版">MD转格式</button>
+        </div>
+
+        <!-- Authentic iOS Notes Bottom 4-Icon Toolbar (Excluded from 3:4 export) -->
+        <div class="ios-bottombar">
+          <button id="tb-checklist" class="ios-tb-btn" title="插入 / 切换待办清单">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <circle cx="6.2" cy="7.5" r="3" fill="currentColor"/>
+              <path d="M4.9 7.5L5.8 8.4L7.6 6.6" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M11.8 7.5H20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <circle cx="6.2" cy="16.5" r="2.7" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M11.8 16.5H20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </button>
+
+          <!-- Button #2: Paperclip / Attachment — Opens Emoji + Image Sidebar -->
+          <button id="tb-attachment" class="ios-tb-btn active" title="附件工具栏：Emoji 图库 & 快捷插图">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <path d="M15.6 6.2L8.1 13.7C6.8 15 6.8 17.1 8.1 18.4C9.4 19.7 11.5 19.7 12.8 18.4L20.1 11.1C22.1 9.1 22.1 5.9 20.1 3.9C18.1 1.9 14.9 1.9 12.9 3.9L5.6 11.2C3 13.8 3 18 5.6 20.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </button>
+
+          <button id="tb-format" class="ios-tb-btn" title="文字样式与字号 (110% 基准)">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M9 17.5L12 7.2L15 17.5M10 14.5H14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+
+          <button id="tb-compose" class="ios-tb-btn" title="新建一篇备忘录 (⌘N)">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none">
+              <path d="M11 4H6C4.3 4 3 5.3 3 7V18C3 19.7 4.3 21 6 21H17C18.7 21 20 19.7 20 18V13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M18.5 2.8C19.3 2 20.6 2 21.4 2.8C22.2 3.6 22.2 4.9 21.4 5.7L12.5 14.6L9 15.5L9.9 12L18.5 2.8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="ios-home-indicator"></div>
+      </div>
+    </section>
+
+    <!-- Right Sidebar: Attachment Toolbox (Emoji Gallery + Quick Image & Layout Tools) -->
+    <aside id="right-sidebar" class="right-sidebar">
+      <div class="right-tabs">
+        <button class="right-tab active" data-rtab="emoji">Emoji 图库</button>
+        <button class="right-tab" data-rtab="media">插图与版式</button>
+      </div>
+
+      <!-- Tab 1: Official Unicode Emoji Library + Multiplier Lock -->
+      <div id="rtab-emoji" class="rtab-panel active">
+        <div class="emoji-search-wrap">
+          <svg viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/><path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <input id="emoji-search-input" type="text" placeholder="搜索 Emoji（支持中文，如：四叶草、爱心）" />
+          <button id="emoji-search-clear" class="clear-btn hidden" title="清空搜索">×</button>
+        </div>
+
+        <!-- Multiplier Control Bar -->
+        <div class="emoji-multiplier-bar">
+          <div class="mult-label">连点倍数</div>
+          <div class="mult-group" id="emoji-mult-group">
+            <button class="mult-btn active" data-mult="1">1×</button>
+            <button class="mult-btn" data-mult="2">2×</button>
+            <button class="mult-btn" data-mult="3">3×</button>
+            <button class="mult-btn" data-mult="4">4×</button>
+          </div>
+          <button id="emoji-mult-lock" class="mult-lock-btn" title="开启固定模式后，下次点击依然保持当前倍数并持久记住">
+            <svg class="lock-svg" viewBox="0 0 16 16" fill="none">
+              <rect x="3.2" y="7" width="9.6" height="6.8" rx="1.8" stroke="currentColor" stroke-width="1.5"/>
+              <path class="lock-shackle" d="M5.2 7V5.2C5.2 3.6 6.4 2.4 8 2.4C9.6 2.4 10.8 3.6 10.8 5.2V7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <span id="emoji-lock-text">固定</span>
+          </button>
+        </div>
+        <div class="emoji-mult-hint" id="emoji-mult-hint">当前：单次输入 1 个（点击左侧数字切换倍数）</div>
+
+        <!-- Official Category Strip -->
+        <div id="emoji-cat-bar" class="emoji-cat-bar"></div>
+
+        <!-- Scrollable Emoji Grid -->
+        <div id="emoji-grid-scroll" class="emoji-grid-scroll"></div>
+
+        <!-- Hover Preview Footer -->
+        <div class="emoji-footer-preview">
+          <span id="emoji-hover-glyph" class="hover-glyph">🍀</span>
+          <span id="emoji-hover-name" class="hover-name">点击任意 Emoji 直接插入光标处</span>
+          <span id="emoji-total-badge" class="emoji-total-badge">官方最新</span>
+        </div>
+      </div>
+
+      <!-- Tab 2: Quick Image Insert + Layout Controls -->
+      <div id="rtab-media" class="rtab-panel">
+        <div class="tool-card">
+          <div class="tool-card-title">快捷插图</div>
+          <div class="media-action-grid">
+            <button id="btn-paste-img" class="media-primary-btn">
+              <svg viewBox="0 0 20 20" fill="none"><rect x="4" y="4" width="12" height="13" rx="2" stroke="currentColor" stroke-width="1.5"/><path d="M7.5 4V3C7.5 2.4 8 2 8.5 2H11.5C12 2 12.5 2.4 12.5 3V4" stroke="currentColor" stroke-width="1.5"/><path d="M7 11L9.2 8.8L11.5 11.2L13 9.7L15 12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>粘贴剪贴板图片</span>
+              <kbd>⌘V</kbd>
+            </button>
+            <button id="btn-pick-img" class="media-secondary-btn">
+              <svg viewBox="0 0 20 20" fill="none"><rect x="2.5" y="4" width="15" height="12" rx="2.2" stroke="currentColor" stroke-width="1.5"/><circle cx="7" cy="8.2" r="1.4" fill="currentColor"/><path d="M3.5 14L7.8 10L11 13L13.5 10.8L16.5 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>选择本地图片…</span>
+            </button>
+          </div>
+          <p class="tool-tip">提示：编辑任意段落时直接按 <b>⌘V</b> 即可一键插图；点击已插入图片可进行缩放、无损裁切、锁定或删除。</p>
+        </div>
+
+        <div class="tool-card">
+          <div class="tool-card-title">本篇已插图片 <span id="media-img-count" class="count-chip">0</span></div>
+          <div id="media-img-list" class="media-img-list"></div>
+        </div>
+
+        <div class="tool-card">
+          <div class="tool-card-title">iPhone 16 Pro Max 排版参数</div>
+          <div class="setting-row">
+            <span>文字缩放比例</span>
+            <div class="scale-stepper">
+              <button id="side-font-minus">−</button>
+              <span id="side-font-val">110%</span>
+              <button id="side-font-plus">+</button>
+              <button id="side-font-reset" class="reset-link">重置110%</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>显示顶部日期时间</span>
+            <label class="ios-switch"><input type="checkbox" id="chk-show-timestamp" /><span></span></label>
+          </div>
+          <div class="setting-row">
+            <span>编辑区 3:4 分页虚线</span>
+            <label class="ios-switch"><input type="checkbox" id="chk-show-guides" checked /><span></span></label>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 3:4 Xiaohongshu Slicing & HD Export Workbench Modal -->
+  <div id="export-modal" class="export-modal hidden">
+    <div class="export-sheet">
+      <div class="export-header">
+        <div class="export-header-left">
+          <h2>智能切图与截图导出</h2>
+          <div class="export-mode-tabs">
+            <button id="mode-auto-btn" class="mode-tab active">智能自动切图</button>
+            <button id="mode-manual-btn" class="mode-tab">滑动定页</button>
+            <button id="mode-free-btn" class="mode-tab">自由高度框选</button>
+          </div>
+        </div>
+        <div class="export-header-right">
+          <label class="inline-ctrl">
+            <span>输出宽度</span>
+            <select id="export-scale-select">
+              <option value="1080">1080 宽 (真机截图感)</option>
+              <option value="1320">1320 宽 (原屏高清)</option>
+              <option value="1800" selected>1800 宽 (9:15 = 1800×3000)</option>
+            </select>
+          </label>
+          <label class="inline-ctrl">
+            <span>上下留白</span>
+            <select id="export-margin-select">
+              <option value="12">紧凑 (12pt)</option>
+              <option value="18" selected>标准 (18pt)</option>
+              <option value="28">宽松 (28pt)</option>
+            </select>
+          </label>
+          <button id="btn-close-export" class="close-modal-btn" title="关闭 (Esc)">×</button>
+        </div>
+      </div>
+
+      <!-- Mode 1: Multi-Ratio Smart Auto Slicing Gallery (Supports Cover 3:4 + Body 9:15 Mix!) -->
+      <div id="export-auto-view" class="export-body">
+        <div class="smart-ratio-bar">
+          <div class="smart-ratio-group">
+            <span class="ratio-bar-label">内页 / 统一比例：</span>
+            <div id="smart-ratio-chips" class="ratio-chips">
+              <button class="ratio-chip" data-rkey="3:4">3:4 经典</button>
+              <button class="ratio-chip" data-rkey="2:3">2:3 竖图</button>
+              <button class="ratio-chip" data-rkey="10:16">10:16 中长</button>
+              <button class="ratio-chip active" data-rkey="9:15">9:15 黄金长图</button>
+              <button class="ratio-chip" data-rkey="9:16">9:16 满屏</button>
+            </div>
+          </div>
+
+          <div class="smart-ratio-right">
+            <label class="cover-mix-toggle" title="开启后第 1 张自动保持小红书首页封面 3:4，第 2 张起自动切换为你选的更高比例，保留更多文字空间">
+              <input type="checkbox" id="chk-smart-cover34" checked />
+              <span>首页封面单独 3:4（混搭模式）</span>
+            </label>
+            <button id="btn-reset-auto-slices" class="subtle-btn">重置微调</button>
+          </div>
+        </div>
+        <div id="auto-slices-grid" class="auto-slices-grid"></div>
+      </div>
+
+      <!-- Mode 2: Manual Slide-to-Frame 3:4 Capture -->
+      <div id="export-manual-view" class="export-body hidden">
+        <div class="manual-workspace">
+          <!-- Left: Live 3:4 Sliding Viewfinder -->
+          <div class="manual-stage">
+            <div class="manual-stage-top">
+              <span class="badge-34">3:4 固定取景框 · 滑动定页面</span>
+              <label class="snap-toggle">
+                <input type="checkbox" id="chk-manual-snap" checked />
+                <span>按行吸附防切半字</span>
+              </label>
+            </div>
+            <div class="viewfinder-outer">
+              <div id="manual-viewfinder" class="manual-viewfinder">
+                <div id="manual-scroll-content" class="manual-scroll-content"></div>
+              </div>
+              <div class="viewfinder-scrub-wrap">
+                <input type="range" id="manual-scroll-slider" min="0" max="100" value="0" />
+                <span id="manual-pos-label">0 px</span>
+              </div>
+            </div>
+            <div class="manual-actions">
+              <button id="btn-manual-top" class="subtle-btn" title="取景框一键回到最顶部">⤒ 回到顶部</button>
+              <button id="btn-capture-frame" class="xhs-export-btn">定格这一页 (+ 加入导出)</button>
+              <button id="btn-autofill-manual" class="subtle-btn">按智能分页填充队列</button>
+            </div>
+          </div>
+
+          <!-- Right: Captured Queue -->
+          <div class="manual-queue-pane">
+            <div class="manual-queue-header">
+              <span>已定格页面 <b id="manual-queue-count">0</b> 张</span>
+              <button id="btn-clear-queue" class="text-danger-btn">清空</button>
+            </div>
+            <div id="manual-queue-list" class="manual-queue-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mode 3: Free-Height Crop Frame on Continuous Long Note + Output Repository -->
+      <div id="export-free-view" class="export-body hidden">
+        <div class="free-workspace">
+          <!-- Left: Continuous Long-Note Canvas with iOS-style Draggable Crop Frame -->
+          <div class="free-stage">
+            <div class="free-toolbar">
+              <div class="free-presets">
+                <span class="free-label">快速高度：</span>
+                <button class="preset-chip" data-ratio="0.75" title="小红书 3:4 标准竖图">3:4</button>
+                <button class="preset-chip" data-ratio="0.6667" title="2:3 长竖图">2:3</button>
+                <button class="preset-chip" data-ratio="0.625" title="10:16 中长图">10:16</button>
+                <button class="preset-chip" data-ratio="0.6" title="9:15 黄金长图 (1800×3000)">9:15</button>
+                <button class="preset-chip" data-ratio="0.5625" title="9:16 满屏长图">9:16</button>
+              </div>
+              <div class="free-metrics">
+                <span id="free-dim-badge" class="free-dim-badge">比例 3 : 4.0 · 1080 × 1440 px</span>
+                <label class="lock-height-toggle" title="锁定当前高度，截完一张后按完全相同的高度自动顺移截下一张">
+                  <input type="checkbox" id="chk-free-lock-height" checked />
+                  <span>固定高度续截</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="free-scroll-area" class="free-scroll-area">
+              <div id="free-long-wrapper" class="free-long-wrapper">
+                <div id="free-long-doc" class="free-long-doc"></div>
+
+                <!-- Previous Captured Region Markers -->
+                <div id="free-captured-markers" class="free-captured-markers"></div>
+
+                <!-- Dimmed Areas Above & Below the Crop Frame -->
+                <div id="free-veil-top" class="free-veil"></div>
+                <div id="free-veil-bottom" class="free-veil"></div>
+
+                <!-- iOS Screenshot-Style Dark L-Bracket Crop Box -->
+                <div id="free-crop-box" class="free-crop-box">
+                  <div class="free-corner tl"></div>
+                  <div class="free-corner tr"></div>
+                  <div class="free-corner bl"></div>
+                  <div class="free-corner br"></div>
+                  <div id="free-handle-top" class="free-edge-handle top" title="拖动调整上边位置（或改变高度）"><span></span></div>
+                  <div id="free-handle-bottom" class="free-edge-handle bottom" title="拖动自由拉高或缩短截图高度"><span></span></div>
+                  <div id="free-box-tag" class="free-box-tag">拖动框内可微调位置 · 拖上下边改高度</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="free-bottom-controls">
+              <div class="nudge-group">
+                <button class="mini-nudge top-btn" id="free-back-to-top" title="取景框一键回到最顶部 (⌘↑)">⤒ 回到顶部</button>
+                <button class="mini-nudge" id="free-nudge-up-line" title="上移约一行">▲▲ 1行</button>
+                <button class="mini-nudge" id="free-nudge-up-px" title="精细上移 3pt">▲ 细调</button>
+                <button class="mini-nudge" id="free-nudge-down-px" title="精细下移 3pt">▼ 细调</button>
+                <button class="mini-nudge" id="free-nudge-down-line" title="下移约一行">▼▼ 1行</button>
+              </div>
+              <div class="free-capture-actions">
+                <button id="btn-free-capture" class="xhs-export-btn">截取这一张 → 存入仓库</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Output Repository with Select-All, Marquee Box-Select & One-Click Copy for WeChat -->
+          <div class="free-repo-pane">
+            <div class="manual-queue-header">
+              <span>输出仓库 <b id="free-repo-count">0</b> 张</span>
+              <button id="btn-clear-free-repo" class="text-danger-btn">清空</button>
+            </div>
+            <div class="repo-select-bar">
+              <label class="repo-select-all">
+                <input type="checkbox" id="chk-repo-select-all" />
+                <span id="repo-selected-label">全选</span>
+              </label>
+              <button id="btn-copy-repo-selected" class="repo-copy-btn" title="复制到剪贴板，可直接切到微信按 ⌘V 批量粘贴预览">复制全部到微信</button>
+            </div>
+            <div class="repo-marquee-hint">提示：点击卡片勾选，或在空白处拖鼠标框选多张，支持 ⌘A / ⌘C</div>
+            <div id="free-repo-list" class="free-repo-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Export Modal Footer -->
+      <div class="export-footer">
+        <div class="export-summary" id="export-summary">共 1 张 · 严格 3:4 · 1080 × 1440 px 真机同款字体 PNG</div>
+        <div class="export-footer-btns">
+          <button id="btn-copy-first" class="subtle-btn">复制全部到剪贴板 (贴微信)</button>
+          <button id="btn-do-export" class="xhs-export-btn large">导出全部 PNG…</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Context Menu for Folders & Notes -->
+  <div id="context-menu" class="context-menu hidden"></div>
+
+  <!-- Simple Custom Input Modal (Rename / New Folder) -->
+  <div id="prompt-modal" class="prompt-modal hidden">
+    <div class="prompt-card">
+      <h3 id="prompt-title">新建文件夹</h3>
+      <input id="prompt-input" type="text" placeholder="输入名称" />
+      <div class="prompt-actions">
+        <button id="prompt-cancel" class="subtle-btn">取消</button>
+        <button id="prompt-ok" class="gold-btn">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

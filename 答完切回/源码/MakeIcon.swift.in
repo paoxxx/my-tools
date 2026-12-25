@@ -1,0 +1,34 @@
+import AppKit
+let dir = "work/AppIcon.iconset"
+for active in [true,false] {
+    let image = icon(active)
+    for point in [16,32,128,256,512] {
+        for scale in [1,2] {
+            let px = point*scale
+            let rep = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:px,pixelsHigh:px,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep:rep)
+            image.draw(in:NSRect(x:0,y:0,width:px,height:px))
+            NSGraphicsContext.restoreGraphicsState()
+            let data = rep.representation(using:.png,properties:[:])!
+            if !active && px != 128 { continue }
+            let name = active ? "\(dir)/icon_\(point)x\(point)\(scale==2 ? "@2x" : "").png" : "work/off.png"
+            try data.write(to:URL(fileURLWithPath:name))
+        }
+    }
+}
+func chunk(_ kind: String, _ bytes: Data) -> Data {
+    var length = UInt32(8+bytes.count).bigEndian
+    var result = Data(kind.utf8)
+    result.append(withUnsafeBytes(of:&length) { Data($0) })
+    result.append(bytes)
+    return result
+}
+var body = Data()
+for (i,n) in [16,32,128,256,512].enumerated() {
+    for (j,codes) in [["icp4","icp5","ic07","ic08","ic09"],["ic11","ic12","ic13","ic14","ic10"]].enumerated() {
+        let path = "\(dir)/icon_\(n)x\(n)\(j==1 ? "@2x" : "").png"
+        body.append(chunk(codes[i], try Data(contentsOf:URL(fileURLWithPath:path))))
+    }
+}
+try chunk("icns",body).write(to:URL(fileURLWithPath:"work/AppIcon.icns"))

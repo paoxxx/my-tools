@@ -1,0 +1,28 @@
+{
+  "name": "notepro-next",
+  "productName": "NotePro-Next",
+  "version": "2.29.3-next.0",
+  "description": "上课板书、申论批改、自媒体笔记一体的笔记软件",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "install-app": "bash scripts/install-app.sh",
+    "install-controller": "bash scripts/install-controller-app.sh",
+    "build:pdf": "bash scripts/build-pdf.sh",
+    "build:recorder": "bash scripts/build-recorder.sh",
+    "build:paste": "bash scripts/build-paste.sh",
+    "test:drawer": "electron scripts/test-drawer.cjs",
+    "test:pdf": "electron scripts/test-pdf.cjs",
+    "test:recorder": "electron scripts/test-recorder.cjs",
+    "test:mind": "electron scripts/test-mind.cjs",
+    "test:sketch": "electron scripts/test-sketch.cjs",
+    "test:article": "electron scripts/test-article.cjs",
+    "test:v218": "electron scripts/test-v218.cjs",
+    "check": "node scripts/verify-isolation.js",
+    "backup": "bash scripts/create-backup.sh"
+  },
+  "devDependencies": {
+    "electron": "33.2.1"
+  }
+}

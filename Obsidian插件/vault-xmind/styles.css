@@ -1,0 +1,629 @@
+/* Vault XMind — 经典 XMind 风格样式（自动适配 Obsidian 亮色 / 暗色主题） */
+
+.vx-view-content {
+  padding: 0 !important;
+  overflow: hidden !important;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.vx-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--background-primary);
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--text-faint) 24%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+  user-select: none;
+}
+
+/* ==================== 顶部工具栏 ==================== */
+.vx-toolbar {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--background-secondary) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--background-modifier-border);
+  flex-wrap: wrap;
+}
+
+.vx-toolbar-left,
+.vx-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vx-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vx-crumb {
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.vx-crumb:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.vx-crumb.is-current {
+  color: var(--text-normal);
+  font-weight: 600;
+  cursor: default;
+}
+
+.vx-crumb-sep {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.vx-search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  min-width: 190px;
+  max-width: 260px;
+  flex: 1;
+}
+
+.vx-search-box:focus-within {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+}
+
+.vx-search-icon {
+  display: flex;
+  align-items: center;
+  color: var(--text-faint);
+}
+
+.vx-search-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vx-search-input {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 0 !important;
+  font-size: 12.5px !important;
+  height: 22px !important;
+  width: 100%;
+  color: var(--text-normal);
+}
+
+.vx-search-count {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.vx-btn,
+.vx-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.vx-icon-btn {
+  width: 28px;
+  padding: 0;
+}
+
+.vx-btn:hover,
+.vx-icon-btn:hover {
+  background: var(--background-modifier-hover);
+}
+
+.vx-btn-primary {
+  background: var(--interactive-accent);
+  border-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.vx-btn-primary:hover {
+  background: var(--interactive-accent-hover);
+}
+
+.vx-btn-ico,
+.vx-icon-btn svg {
+  display: inline-flex;
+  align-items: center;
+}
+
+.vx-btn-ico svg,
+.vx-icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vx-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--background-modifier-border);
+  margin: 0 2px;
+}
+
+.vx-zoom-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  min-width: 40px;
+  text-align: center;
+  cursor: pointer;
+  padding: 3px 4px;
+  border-radius: 5px;
+}
+
+.vx-zoom-label:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+/* ==================== 画布舞台 ==================== */
+.vx-viewport {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: grab;
+  outline: none;
+}
+
+.vx-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.vx-viewport.is-dragging-node {
+  cursor: grabbing;
+}
+
+.vx-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.vx-edges-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.vx-edge {
+  opacity: 0.78;
+}
+
+.vx-nodes-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* 拖拽排序插入指示线（XMind 风格蓝色发光横线 + 圆点） */
+.vx-drop-line {
+  position: absolute;
+  height: 3px;
+  border-radius: 999px;
+  background: #3b82f6;
+  box-shadow: 0 0 8px rgba(59, 130, 246, 0.7);
+  pointer-events: none;
+  z-index: 30;
+  display: none;
+  transform: translateY(-50%);
+}
+
+.vx-drop-line.is-visible {
+  display: block;
+}
+
+.vx-drop-line::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid #3b82f6;
+  box-shadow: 0 0 6px rgba(59, 130, 246, 0.7);
+}
+
+/* ==================== 节点卡片 ==================== */
+.vx-node {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--background-primary);
+  border: 1.5px solid var(--background-modifier-border);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  color: var(--text-normal);
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.vx-node:hover {
+  border-color: var(--vx-branch-color, var(--interactive-accent));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+/* 根节点（XMind 中心主题） */
+.vx-node-root {
+  background: linear-gradient(135deg, #3b82f6, #4f46e5);
+  border: 2px solid #2563eb;
+  color: #ffffff;
+  font-size: 15.5px;
+  font-weight: 700;
+  border-radius: 14px;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(59, 130, 246, 0.28);
+}
+
+.vx-node-root .vx-node-icon {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* 一级分支节点 */
+.vx-node-level1 {
+  font-size: 13.8px;
+  font-weight: 600;
+  border-width: 1.8px;
+  border-color: color-mix(in srgb, var(--vx-branch-color) 62%, var(--background-modifier-border));
+  background: color-mix(in srgb, var(--vx-branch-color) 14%, var(--background-primary));
+  border-radius: 11px;
+}
+
+/* 二级及以下节点 */
+.vx-node-leaf {
+  font-size: 13px;
+  border-radius: 9px;
+}
+
+.vx-node-leaf.vx-kind-folder {
+  font-weight: 600;
+  border-width: 1.6px;
+  border-color: color-mix(in srgb, var(--vx-branch-color) 58%, var(--background-modifier-border));
+  border-left: 3.5px solid var(--vx-branch-color);
+  background: color-mix(in srgb, var(--vx-branch-color) 13%, var(--background-primary));
+}
+
+.vx-node-leaf.vx-kind-folder.vx-side-left {
+  border-left: 1.6px solid color-mix(in srgb, var(--vx-branch-color) 58%, var(--background-modifier-border));
+  border-right: 3.5px solid var(--vx-branch-color);
+}
+
+.vx-node-leaf.vx-kind-file {
+  background: var(--background-primary);
+}
+
+/* 图标、标题与数量角标 */
+.vx-node-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--vx-branch-color, var(--text-muted));
+}
+
+.vx-kind-file .vx-node-icon {
+  color: var(--text-muted);
+}
+
+.vx-node-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.vx-node-title {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  overflow: visible;
+  line-height: 1.3;
+}
+
+.vx-node-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--vx-branch-color) 16%, transparent);
+  color: var(--text-muted);
+}
+
+/* 折叠圆点按钮 */
+.vx-collapse-btn {
+  position: absolute;
+  right: -11px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid var(--vx-branch-color);
+  background: var(--background-primary);
+  color: var(--vx-branch-color);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.vx-side-left .vx-collapse-btn {
+  right: auto;
+  left: -11px;
+}
+
+.vx-collapse-btn.is-collapsed {
+  background: var(--vx-branch-color);
+  color: #ffffff;
+  width: auto;
+  min-width: 20px;
+  padding: 0 5px;
+}
+
+.vx-collapse-btn:hover {
+  transform: translateY(-50%) scale(1.14);
+}
+
+/* 选中、剪切、搜索、拖拽状态 */
+.vx-node.is-selected {
+  border-color: var(--interactive-accent) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 30%, transparent),
+    0 6px 14px rgba(0, 0, 0, 0.12) !important;
+  z-index: 5;
+}
+
+.vx-node.is-cut {
+  opacity: 0.55;
+  border-style: dashed !important;
+  border-color: var(--interactive-accent) !important;
+}
+
+.vx-node.is-drag-source {
+  opacity: 0.35;
+}
+
+.vx-node.is-drop-valid {
+  border-color: #10b981 !important;
+  background: color-mix(in srgb, #10b981 18%, var(--background-primary)) !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35) !important;
+  z-index: 6;
+}
+
+.vx-node.is-drop-invalid {
+  border-color: #ef4444 !important;
+  background: color-mix(in srgb, #ef4444 14%, var(--background-primary)) !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.3) !important;
+  z-index: 6;
+}
+
+.vx-node.is-search-match {
+  border-color: #f59e0b !important;
+  background: color-mix(in srgb, #f59e0b 16%, var(--background-primary)) !important;
+}
+
+.vx-node.is-search-active {
+  border-color: #ea580c !important;
+  box-shadow: 0 0 0 3.5px rgba(245, 158, 11, 0.45) !important;
+  z-index: 7;
+}
+
+/* 显示更多分页节点 */
+.vx-kind-more {
+  border-style: dashed;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: 12px;
+  justify-content: center;
+}
+
+.vx-kind-more:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+/* 行内输入框（新建 / 重命名） */
+.vx-kind-draft {
+  border: 2px solid var(--interactive-accent) !important;
+  background: var(--background-primary) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 26%, transparent) !important;
+  padding: 0 8px;
+  z-index: 10;
+}
+
+.vx-inline-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px !important;
+  padding: 0 4px !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 13px !important;
+  color: var(--text-normal);
+}
+
+.vx-draft-type-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.vx-draft-type-badge:hover {
+  color: var(--text-normal);
+  border-color: var(--interactive-accent);
+}
+
+/* ==================== 拖拽幽灵卡片 ==================== */
+.vx-drag-ghost {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: none;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: var(--background-primary);
+  border: 1.5px solid var(--interactive-accent);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+  min-width: 150px;
+  max-width: 260px;
+}
+
+.vx-drag-ghost.is-valid {
+  border-color: #10b981;
+}
+
+.vx-drag-ghost.is-invalid {
+  border-color: #ef4444;
+}
+
+.vx-drag-ghost-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-normal);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vx-drag-ghost-status {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.vx-drag-ghost.is-valid .vx-drag-ghost-status {
+  color: #10b981;
+  font-weight: 600;
+}
+
+.vx-drag-ghost.is-invalid .vx-drag-ghost-status {
+  color: #ef4444;
+  font-weight: 600;
+}
+
+/* ==================== 底部快捷键提示条 ==================== */
+.vx-shortcut-bar {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--background-secondary) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.vx-shortcut-bar.is-collapsed {
+  padding: 2px 4px;
+}
+
+.vx-hint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vx-hint-item kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-family: var(--font-monospace);
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
+}
+
+.vx-hint-close,
+.vx-hint-toggle {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.vx-hint-close:hover,
+.vx-hint-toggle:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+/* ==================== 确认弹窗 ==================== */
+.vx-confirm-modal .vx-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}

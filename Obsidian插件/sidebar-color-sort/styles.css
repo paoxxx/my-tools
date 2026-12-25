@@ -1,0 +1,723 @@
+/* ==========================================================================
+   Sidebar Color & Sort · 彩虹糖多配色、文件夹下笔记由深到浅渐变、引导线与拖拽排序
+   ========================================================================== */
+
+body.scs-enabled {
+  --scs-folder-radius: 6px;
+  --scs-folder-gap: 3px;
+  --scs-guide-width: 2px;
+  --scs-guide-style: solid;
+}
+
+/* ---------- 1. 文件夹圆角色块卡片 ---------- */
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"] {
+  background-color: var(--scs-bg) !important;
+  color: var(--scs-fg) !important;
+  border-radius: var(--scs-folder-radius);
+  margin-top: var(--scs-folder-gap);
+  margin-bottom: var(--scs-folder-gap);
+  margin-inline-start: 0 !important;
+  margin-inline-end: 2px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-inline-start: 24px !important;
+  padding-inline-end: 8px;
+  font-weight: 600;
+  line-height: 1.38;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  transition: filter 120ms ease, transform 120ms ease, box-shadow 120ms ease;
+}
+
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"][data-scs-depth="0"] {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"][data-scs-depth="1"] {
+  padding-top: 5px;
+  padding-bottom: 5px;
+  font-weight: 650;
+}
+
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"]:not([data-scs-depth="0"]):not([data-scs-depth="1"]) {
+  padding-top: 4.5px;
+  padding-bottom: 4.5px;
+  font-weight: 600;
+}
+
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"] .nav-folder-title-content,
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"] .nav-folder-collapse-indicator,
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"] .collapse-icon svg {
+  color: var(--scs-fg) !important;
+  stroke: currentColor;
+}
+
+/* 统一纯白字体模式：所有彩色文件夹与笔记文字、箭头均为清晰纯白色，附带微弱可读光影 */
+body.scs-enabled.scs-white-text .nav-files-container .nav-folder-title[data-scs-colored="true"],
+body.scs-enabled.scs-white-text .nav-files-container .nav-folder-title[data-scs-colored="true"] .nav-folder-title-content,
+body.scs-enabled.scs-white-text .nav-files-container .nav-folder-title[data-scs-colored="true"] .nav-folder-collapse-indicator,
+body.scs-enabled.scs-white-text .nav-files-container .nav-folder-title[data-scs-colored="true"] .collapse-icon svg {
+  color: #ffffff !important;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.14);
+}
+
+body.scs-enabled.scs-white-text[data-scs-note-style="card-gradient"] .nav-files-container .nav-file-title[data-scs-file="true"]:not([data-scs-depth="0"]),
+body.scs-enabled.scs-white-text[data-scs-note-style="card-gradient"] .nav-files-container .nav-file-title[data-scs-file="true"]:not([data-scs-depth="0"]) .nav-file-title-content,
+body.scs-enabled.scs-white-text[data-scs-note-style="solid-block"] .nav-files-container .nav-file-title[data-scs-file="true"]:not([data-scs-depth="0"]),
+body.scs-enabled.scs-white-text[data-scs-note-style="solid-block"] .nav-files-container .nav-file-title[data-scs-file="true"]:not([data-scs-depth="0"]) .nav-file-title-content {
+  color: #ffffff !important;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.14);
+}
+
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"]:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"].is-active,
+body.scs-enabled .nav-files-container .nav-folder-title[data-scs-colored="true"].is-selected {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7), 0 2px 6px rgba(0, 0, 0, 0.16);
+}
+
+/* ---------- 2. 彩色渐变层级引导线（随彩虹/同色递变 + 主干粗、分支逐级变细） ---------- */
+body.scs-enabled.scs-guides-on .nav-files-container .nav-folder[data-scs-depth] > .nav-folder-children,
+body.scs-enabled.scs-guides-on .nav-files-container .tree-item[data-scs-depth] > .tree-item-children {
+  position: relative;
+  border-inline-start: none !important;
+  margin-inline-start: 10px !important;
+  padding-inline-start: 10px !important;
+  padding-top: 2px;
+  padding-bottom: 3px;
+  --scs-effective-guide-width: var(--scs-guide-width);
+}
+
+/* 彻底替换 Obsidian 原生浅灰竖线，改用支持彩虹/由深到浅渐变的圆头竖条 */
+body.scs-enabled.scs-guides-on .nav-files-container .nav-folder[data-scs-depth] > .nav-folder-children::before,
+body.scs-enabled.scs-guides-on .nav-files-container .tree-item[data-scs-depth] > .tree-item-children::before {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  inset-inline-start: 0 !important;
+  top: 2px !important;
+  bottom: 4px !important;
+  width: var(--scs-effective-guide-width) !important;
+  border-radius: 999px !important;
+  background: var(--scs-guide-gradient, var(--scs-guide)) !important;
+  pointer-events: none !important;
+  opacity: 0.92;
+  transition: width 140ms ease, opacity 140ms ease, filter 140ms ease;
+}
+
+/* 虚线/点线样式兼容（当用户在设置页切换为 dashed 或 dotted 时） */
+body.scs-enabled.scs-guides-on[data-scs-guide-style="dashed"] .nav-files-container .nav-folder[data-scs-depth] > .nav-folder-children::before,
+body.scs-enabled.scs-guides-on[data-scs-guide-style="dashed"] .nav-files-container .tree-item[data-scs-depth] > .tree-item-children::before,
+body.scs-enabled.scs-guides-on[data-scs-guide-style="dotted"] .nav-files-container .nav-folder[data-scs-depth] > .nav-folder-children::before,
+body.scs-enabled.scs-guides-on[data-scs-guide-style="dotted"] .nav-files-container .tree-item[data-scs-depth] > .tree-item-children::before {
+  background: transparent !important;
+  border-inline-start: var(--scs-effective-guide-width) var(--scs-guide-style) var(--scs-guide) !important;
+  width: 0 !important;
+  border-radius: 0 !important;
+}
+
+/* 层级粗细逻辑：一级主干最粗（1.8x）→ 二级中等（1.15x）→ 三级偏细（0.75x）→ 四级及更深最细（1px） */
+body.scs-enabled.scs-guides-on.scs-guides-taper .nav-files-container [data-scs-depth="0"] > .nav-folder-children,
+body.scs-enabled.scs-guides-on.scs-guides-taper .nav-files-container [data-scs-depth="0"] > .tree-item-children {
+  --scs-effective-guide-width: calc(var(--scs-guide-width) * 1.8);
+  padding-inline-start: 11px !important;
+}
+
+body.scs-enabled.scs-guides-on.scs-guides-taper .nav-files-container [data-scs-depth="1"] > .nav-folder-children,
+body.scs-enabled.scs-guides-on.scs-guides-taper .nav-files-container [data-scs-depth="1"] > .tree-item-children {
+  --scs-effective-guide-width: calc(var(--scs-guide-width) * 1.15);
+  padding-inline-start: 10px !important;
+}
+
+body.scs-enabled.scs-guides-on.scs-guides-taper .nav-files-container [data-scs-depth="2"] > .nav-folder-children,
+body.scs-enabled.scs-guides-on.scs-guides-taper .nav-files-container [data-scs-depth="2"] > .tree-item-children {
+  --scs-effective-guide-width: max(1.3px, calc(var(--scs-guide-width) * 0.75));
+  padding-inline-start: 9px !important;
+}
+
+body.scs-enabled.scs-guides-on.scs-guides-taper .nav-files-container [data-scs-depth]:not([data-scs-depth="0"]):not([data-scs-depth="1"]):not([data-scs-depth="2"]) > .nav-folder-children,
+body.scs-enabled.scs-guides-on.scs-guides-taper .nav-files-container [data-scs-depth]:not([data-scs-depth="0"]):not([data-scs-depth="1"]):not([data-scs-depth="2"]) > .tree-item-children {
+  --scs-effective-guide-width: 1px;
+  padding-inline-start: 8px !important;
+}
+
+/* 悬停在任意分支时，对应引导线瞬间增亮加清晰 */
+body.scs-enabled.scs-guides-on .nav-files-container [data-scs-depth]:hover > .nav-folder-children::before,
+body.scs-enabled.scs-guides-on .nav-files-container [data-scs-depth]:hover > .tree-item-children::before {
+  opacity: 1;
+  filter: saturate(1.25) brightness(1.05);
+}
+
+/* ---------- 3. 普通笔记样式（5种模式，默认：由深到浅圆角卡片渐变） ---------- */
+body.scs-enabled .nav-files-container .nav-file-title[data-scs-file="true"] {
+  border-radius: calc(var(--scs-folder-radius) - 1px);
+  margin-top: var(--scs-folder-gap);
+  margin-bottom: var(--scs-folder-gap);
+  margin-inline-start: 0 !important;
+  margin-inline-end: 2px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-inline-start: 10px !important;
+  padding-inline-end: 8px;
+  line-height: 1.38;
+  transition: filter 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+/* 风格 1（默认推荐）：由深到浅圆角渐变卡片（融合彩虹糖 + 参考图2顺序渐变感） */
+body.scs-enabled[data-scs-note-style="card-gradient"] .nav-files-container .nav-file-title[data-scs-file="true"]:not([data-scs-depth="0"]) {
+  background-color: var(--scs-file-bg) !important;
+  color: var(--scs-file-fg) !important;
+  font-weight: 500;
+  box-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.04);
+}
+
+body.scs-enabled[data-scs-note-style="card-gradient"] .nav-files-container .nav-file-title[data-scs-file="true"]:not([data-scs-depth="0"]) .nav-file-title-content {
+  color: var(--scs-file-fg) !important;
+}
+
+body.scs-enabled[data-scs-note-style="card-gradient"] .nav-files-container .nav-file-title[data-scs-file="true"]:not([data-scs-depth="0"]):hover {
+  filter: brightness(0.96);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+}
+
+body.scs-enabled[data-scs-note-style="card-gradient"] .nav-files-container .nav-file-title[data-scs-file="true"]:not([data-scs-depth="0"]).is-active {
+  box-shadow: inset 0 0 0 2px var(--scs-accent), 0 2px 6px rgba(0, 0, 0, 0.12);
+  font-weight: 700;
+}
+
+/* 风格 2（图1同款）：整块彩虹糖彩色卡片包裹整个展开文件夹与内部笔记 */
+body.scs-enabled[data-scs-note-style="solid-block"] .nav-files-container .nav-folder[data-scs-depth="0"] {
+  background-color: var(--scs-block-bg);
+  color: var(--scs-block-fg);
+  border-radius: calc(var(--scs-folder-radius) + 2px);
+  margin: calc(var(--scs-folder-gap) + 1px) 2px;
+  padding: 2px 3px 3px 3px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.09);
+}
+
+body.scs-enabled[data-scs-note-style="solid-block"] .nav-files-container .nav-folder[data-scs-depth="0"] > .nav-folder-title[data-scs-colored="true"] {
+  background-color: transparent !important;
+  box-shadow: none !important;
+  margin-top: 0;
+  margin-bottom: 1px;
+}
+
+body.scs-enabled[data-scs-note-style="solid-block"] .nav-files-container .nav-folder[data-scs-depth="0"] .nav-folder-children {
+  border-inline-start-color: rgba(255, 255, 255, 0.42) !important;
+}
+
+body.scs-enabled[data-scs-note-style="solid-block"] .nav-files-container .nav-folder[data-scs-depth="0"] .nav-file-title[data-scs-file="true"] {
+  background-color: transparent !important;
+  color: var(--scs-block-fg) !important;
+  margin-top: 1px;
+  margin-bottom: 1px;
+}
+
+body.scs-enabled[data-scs-note-style="solid-block"] .nav-files-container .nav-folder[data-scs-depth="0"] .nav-file-title[data-scs-file="true"] .nav-file-title-content {
+  color: var(--scs-block-fg) !important;
+}
+
+body.scs-enabled[data-scs-note-style="solid-block"] .nav-files-container .nav-folder[data-scs-depth="0"] .nav-file-title[data-scs-file="true"]:hover,
+body.scs-enabled[data-scs-note-style="solid-block"] .nav-files-container .nav-folder[data-scs-depth="0"] .nav-file-title[data-scs-file="true"].is-active {
+  background-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+/* 风格 3：素净底色 + 左侧同色精致竖标 */
+body.scs-enabled[data-scs-note-style="clean-border"] .nav-files-container .nav-file-title[data-scs-file="true"] {
+  margin-top: 1px;
+  margin-bottom: 1px;
+  border-inline-start: 3px solid var(--scs-guide);
+  padding-inline-start: 8px !important;
+}
+
+body.scs-enabled[data-scs-note-style="clean-border"] .nav-files-container .nav-file-title[data-scs-file="true"]:hover,
+body.scs-enabled[data-scs-note-style="clean-border"] .nav-files-container .nav-file-title[data-scs-file="true"].is-active {
+  background-color: var(--scs-file-hover);
+  border-inline-start-color: var(--scs-accent);
+}
+
+/* 风格 4：极简纯素白 */
+body.scs-enabled[data-scs-note-style="minimal"] .nav-files-container .nav-file-title[data-scs-file="true"] {
+  margin-top: 1px;
+  margin-bottom: 1px;
+}
+
+body.scs-enabled[data-scs-note-style="minimal"] .nav-files-container .nav-file-title[data-scs-file="true"]:hover,
+body.scs-enabled[data-scs-note-style="minimal"] .nav-files-container .nav-file-title[data-scs-file="true"].is-active {
+  background-color: var(--scs-file-hover);
+}
+
+/* 风格 5：极浅同色序号微渐变 */
+body.scs-enabled[data-scs-note-style="subtle-gradient"] .nav-files-container .nav-file-title[data-scs-file="true"] {
+  margin-top: 2px;
+  margin-bottom: 2px;
+  background-color: var(--scs-file-grad);
+  border-inline-start: 2px solid var(--scs-guide);
+  padding-inline-start: 8px !important;
+}
+
+body.scs-enabled[data-scs-note-style="subtle-gradient"] .nav-files-container .nav-file-title[data-scs-file="true"]:hover {
+  filter: brightness(0.97);
+}
+
+/* ---------- 3.5 当前窗口打开的笔记 · 醒目高亮显示提示 ---------- */
+@keyframes scs-active-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px #ffffff,
+      0 0 0 4px var(--scs-accent, var(--interactive-accent, #3b82f6)),
+      0 3px 10px rgba(0, 0, 0, 0.22);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2.5px #ffffff,
+      0 0 0 5.5px var(--scs-accent, var(--interactive-accent, #3b82f6)),
+      0 4px 16px rgba(0, 0, 0, 0.3);
+  }
+}
+
+@keyframes scs-dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 1;
+  }
+}
+
+body.scs-active-highlight .nav-files-container .nav-file-title[data-scs-active="true"] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700 !important;
+  border-inline-start: 4px solid #ffffff !important;
+  padding-inline-start: 9px !important;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--scs-accent, var(--interactive-accent, #3b82f6)),
+    0 3px 10px rgba(0, 0, 0, 0.22) !important;
+  filter: brightness(1.06) saturate(1.12);
+  transform: translateX(2px);
+  z-index: 3;
+  transition: transform 140ms ease, box-shadow 140ms ease, filter 140ms ease;
+}
+
+/* 根目录或未开启彩色卡片模式下，给当前打开笔记补一层清晰柔和的主题色底纹 */
+body.scs-active-highlight:not(.scs-enabled) .nav-files-container .nav-file-title[data-scs-active="true"],
+body.scs-active-highlight[data-scs-note-style="clean-border"] .nav-files-container .nav-file-title[data-scs-active="true"],
+body.scs-active-highlight[data-scs-note-style="minimal"] .nav-files-container .nav-file-title[data-scs-active="true"],
+body.scs-active-highlight .nav-files-container .nav-file-title[data-scs-active="true"][data-scs-depth="0"] {
+  background-color: var(--scs-accent, var(--interactive-accent, #3b82f6)) !important;
+  color: #ffffff !important;
+  border-radius: var(--scs-folder-radius, 6px);
+}
+
+body.scs-active-highlight:not(.scs-enabled) .nav-files-container .nav-file-title[data-scs-active="true"] .nav-file-title-content,
+body.scs-active-highlight[data-scs-note-style="clean-border"] .nav-files-container .nav-file-title[data-scs-active="true"] .nav-file-title-content,
+body.scs-active-highlight[data-scs-note-style="minimal"] .nav-files-container .nav-file-title[data-scs-active="true"] .nav-file-title-content,
+body.scs-active-highlight .nav-files-container .nav-file-title[data-scs-active="true"][data-scs-depth="0"] .nav-file-title-content {
+  color: #ffffff !important;
+}
+
+body.scs-active-highlight.scs-active-pulse .nav-files-container .nav-file-title[data-scs-active="true"] {
+  animation: scs-active-breathe 2.4s ease-in-out infinite;
+}
+
+/* 标题自适应省略，防止右侧“当前”微标签挤压换行 */
+body.scs-active-highlight .nav-files-container .nav-file-title[data-scs-active="true"] .nav-file-title-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 样式 A（默认）：右侧“当前”精致高对比微胶囊提示（拖拽悬停时自动让位给拖拽插入线） */
+body.scs-active-highlight[data-scs-active-style="glow-badge"] .nav-files-container .nav-file-title[data-scs-active="true"]:not([data-scs-drop])::after {
+  content: "当前";
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.94);
+  color: var(--scs-accent, var(--interactive-accent, #2563eb));
+  text-shadow: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+
+/* 样式 B：右侧纯白发光小圆点（极简省空间） */
+body.scs-active-highlight[data-scs-active-style="glow-dot"] .nav-files-container .nav-file-title[data-scs-active="true"]:not([data-scs-drop])::after {
+  content: "";
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.34), 0 0 8px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+}
+
+body.scs-active-highlight.scs-active-pulse[data-scs-active-style="glow-dot"] .nav-files-container .nav-file-title[data-scs-active="true"]:not([data-scs-drop])::after {
+  animation: scs-dot-pulse 2s ease-in-out infinite;
+}
+
+/* 其他分屏窗口已打开但非当前聚焦的笔记：淡淡的内框提示，区分主副窗口 */
+body.scs-active-highlight .nav-files-container .nav-file-title[data-scs-open="true"]:not([data-scs-active="true"]) {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.65);
+}
+
+/* 当前打开笔记所属的父/祖先文件夹：右侧亮起精致白点提示（折叠也能一眼定位），且对应引导线高亮 */
+body.scs-active-highlight.scs-active-ancestors .nav-files-container .nav-folder-title[data-scs-contains-active="true"]:not([data-scs-drop]) {
+  position: relative;
+}
+
+body.scs-active-highlight.scs-active-ancestors .nav-files-container .nav-folder-title[data-scs-contains-active="true"]:not([data-scs-drop])::after {
+  content: "";
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 2.5px rgba(255, 255, 255, 0.32), 0 0 6px rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+}
+
+body.scs-enabled.scs-guides-on.scs-active-highlight.scs-active-ancestors .nav-files-container [data-scs-contains-active="true"] > .nav-folder-children::before,
+body.scs-enabled.scs-guides-on.scs-active-highlight.scs-active-ancestors .nav-files-container [data-scs-contains-active="true"] > .tree-item-children::before {
+  opacity: 1 !important;
+  filter: saturate(1.3) brightness(1.08);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
+}
+
+/* ---------- 4. 拖拽排序三段热区可视化指示器 ---------- */
+.nav-files-container .scs-dragging {
+  opacity: 0.45 !important;
+}
+
+.nav-files-container .nav-file-title[data-scs-drop],
+.nav-files-container .nav-folder-title[data-scs-drop] {
+  position: relative;
+}
+
+.nav-files-container [data-scs-drop="before"]::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: -2px;
+  height: 3px;
+  border-radius: 999px;
+  background-color: var(--interactive-accent, #3b82f6);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75);
+  pointer-events: none;
+  z-index: 20;
+}
+
+.nav-files-container [data-scs-drop="before"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: var(--interactive-accent, #3b82f6);
+  box-shadow: 0 0 0 1.5px var(--background-secondary, #ffffff);
+  pointer-events: none;
+  z-index: 21;
+}
+
+.nav-files-container [data-scs-drop="after"]::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: -2px;
+  height: 3px;
+  border-radius: 999px;
+  background-color: var(--interactive-accent, #3b82f6);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75);
+  pointer-events: none;
+  z-index: 20;
+}
+
+.nav-files-container [data-scs-drop="after"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background-color: var(--interactive-accent, #3b82f6);
+  box-shadow: 0 0 0 1.5px var(--background-secondary, #ffffff);
+  pointer-events: none;
+  z-index: 21;
+}
+
+.nav-files-container .nav-folder-title[data-scs-drop="inside"] {
+  outline: 2px dashed var(--interactive-accent, #3b82f6) !important;
+  outline-offset: 1px;
+  filter: brightness(1.08);
+}
+
+/* ---------- 5. 设置面板与右键调色弹窗样式 ---------- */
+.scs-settings h3 {
+  margin-top: 22px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.scs-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+
+.scs-palette-card {
+  border: 1.5px solid var(--background-modifier-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--background-secondary);
+  cursor: pointer;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.scs-palette-card:hover {
+  border-color: var(--interactive-accent);
+  transform: translateY(-1px);
+}
+
+.scs-palette-card.is-active {
+  border-color: var(--interactive-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+}
+
+.scs-palette-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.scs-palette-card-title {
+  font-weight: 600;
+  font-size: 13.5px;
+}
+
+.scs-palette-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.scs-palette-card-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+
+.scs-palette-strip {
+  display: flex;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.scs-palette-dot {
+  flex: 1;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.scs-preview-box {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin: 10px 0 18px;
+}
+
+.scs-preview-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.scs-preview-row {
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 3px 0;
+}
+
+.scs-preview-row.is-parent {
+  font-weight: 700;
+}
+
+.scs-preview-children {
+  margin-left: 12px;
+  padding-left: 10px;
+  margin-top: 4px;
+}
+
+.scs-preview-note {
+  padding: 5px 10px;
+  font-size: 13px;
+  margin: 3px 0;
+  border-radius: 5px;
+  color: var(--text-normal);
+}
+
+.scs-custom-palette-editor {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
+}
+
+.scs-custom-palette-title {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.scs-custom-palette-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.scs-custom-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.scs-slot-picker {
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  cursor: pointer;
+  background: transparent;
+}
+
+.scs-slot-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.scs-api-info {
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+
+.scs-api-title {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.scs-api-code {
+  display: block;
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--background-primary);
+}
+
+/* 右键单文件夹调色弹窗 */
+.scs-color-modal .scs-modal-subtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: -4px;
+  margin-bottom: 12px;
+  word-break: break-all;
+}
+
+.scs-modal-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.scs-swatch-btn {
+  height: 30px;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 100ms ease;
+}
+
+.scs-swatch-btn:hover {
+  transform: scale(1.06);
+}
+
+.scs-swatch-btn.is-selected {
+  border-color: var(--text-normal);
+}
+
+.scs-modal-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.scs-color-input {
+  width: 44px;
+  height: 34px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scs-hex-input {
+  flex: 1;
+  font-family: var(--font-monospace);
+}
+
+.scs-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

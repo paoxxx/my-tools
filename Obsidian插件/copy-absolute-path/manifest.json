@@ -1,0 +1,9 @@
+{
+  "id": "copy-absolute-path",
+  "name": "Copy Absolute Path",
+  "version": "1.0.0",
+  "minAppVersion": "1.0.0",
+  "description": "在文件列表选中笔记或文件夹后直接按 Command+C（Windows 为 Ctrl+C）快速复制系统绝对路径，支持多选、键盘导航与右键一级菜单。",
+  "author": "Antigravity",
+  "isDesktopOnly": true
+}

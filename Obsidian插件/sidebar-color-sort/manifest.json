@@ -1,0 +1,9 @@
+{
+  "id": "sidebar-color-sort",
+  "name": "Sidebar Color & Sort",
+  "version": "1.5.0",
+  "minAppVersion": "1.4.0",
+  "description": "左侧文件列表多级彩虹分级着色（顶层与各级子文件夹彩虹分色、笔记序号渐变、彩色层级引导线）与原生自由拖拽排序，支持外部脚本调用修改。",
+  "author": "Custom",
+  "isDesktopOnly": false
+}

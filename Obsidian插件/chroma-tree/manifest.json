@@ -1,0 +1,9 @@
+{
+  "id": "chroma-tree",
+  "name": "彩序 · Chroma Tree",
+  "version": "1.0.0",
+  "minAppVersion": "1.10.0",
+  "description": "为原生文件列表添加分层渐变、彩色引导线、动态序号和同级拖拽排序。",
+  "author": "彩序",
+  "isDesktopOnly": true
+}
