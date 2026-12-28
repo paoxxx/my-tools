@@ -11,8 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Regular Dock application (zero top menu bar icon)
-        NSApp.setActivationPolicy(.regular)
+        // Pure background accessory application (zero Dock icon & zero top menu bar icon)
+        NSApp.setActivationPolicy(.accessory)
         setupMainMenu()
 
         overlayController = OverlayController(settings: settings)
@@ -44,7 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .store(in: &cancellables)
 
         updateDockIcon(isEnabled: settings.isEnabled, color: settings.solidHighlightNSColor)
-        showControlWindow()
+        // 后台静默启动（不自动弹出设置面板；再次通过聚焦搜索或双击应用即可打开设置面板）
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -15,15 +15,14 @@ final class TimeTyperAppDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Explicit regular Dock application — never relies on the top menu bar!
-        NSApp.setActivationPolicy(.regular)
+        // Pure background accessory app — no Dock icon and no top menu bar icon
+        NSApp.setActivationPolicy(.accessory)
 
         setupMainMenu()
         createMainWindow()
         bindHotKeys()
 
-        mainWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // 后台静默启动（不自动弹出主窗口；再次通过聚焦搜索或双击应用即可唤出主窗口）
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

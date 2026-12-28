@@ -92,7 +92,7 @@ cat > "$INSTALL_PATH/Contents/Info.plist" << 'EOF'
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
-    <false/>
+    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>

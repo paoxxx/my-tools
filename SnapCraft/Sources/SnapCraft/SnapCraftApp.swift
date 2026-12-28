@@ -16,7 +16,7 @@ public final class SnapCraftApp: NSObject, NSApplicationDelegate {
         let app = NSApplication.shared
         let delegate = SnapCraftApp()
         app.delegate = delegate
-        app.setActivationPolicy(.regular) // 驻留程序坞（Dock），点击程序坞图标直接打开图片仓库
+        app.setActivationPolicy(.accessory) // 隐藏程序坞（Dock）图标，常驻顶部菜单栏与后台监听快捷键
         app.run()
     }
 
@@ -35,8 +35,7 @@ public final class SnapCraftApp: NSObject, NSApplicationDelegate {
             self?.statusItem?.menu?.items.first?.title = "开始截图 (\(newConfig.displayString))"
         }
 
-        // 启动时打开 7 天图片保存仓库主窗口
-        showVaultWindow()
+        // 后台静默启动（不自动弹出主窗口；点击顶部菜单栏图标或再次打开应用时唤出 7 天截图仓库）
 
         // 首次启动柔和检查录屏权限
         if !ScreenCaptureService.shared.hasScreenCapturePermission() {

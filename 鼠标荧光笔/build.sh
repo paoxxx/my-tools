@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -euo pipefail
 
-PROJECT_DIR="/Users/apple/Projects/MouseHighlighter"
+PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="鼠标荧光笔.app"
 APP_BUNDLE="/Applications/${APP_NAME}"
 BUILD_DIR="${PROJECT_DIR}/build"

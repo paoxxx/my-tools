@@ -423,6 +423,17 @@ struct ControlPanelView: View {
                 }
                 .font(.system(size: 11.5))
                 .buttonStyle(.link)
+
+                Text("·")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.tertiary)
+
+                Button("退出程序") {
+                    NSApp.terminate(nil)
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(.red)
+                .buttonStyle(.link)
             }
 
             HStack(spacing: 8) {
@@ -431,7 +442,7 @@ struct ControlPanelView: View {
                 shortcutBadge(keys: "⌥⇧←→", label: "调宽度")
             }
 
-            Text("提示：应用位于程序坞（Dock），关闭此窗口后荧光笔仍在后台运行；右键点击程序坞图标可快速开关或切换尺寸。")
+            Text("提示：应用在后台静默运行（不占程序坞与菜单栏），关闭此窗口后荧光笔依然有效；需要调设置时，用聚焦搜索“鼠标荧光笔”即可再次打开。")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

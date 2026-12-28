@@ -79,7 +79,7 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("快时 TimeTyper")
                             .font(.system(size: 16, weight: .bold))
-                        Text("程序坞常驻 · 无需顶部菜单栏 · 按 \(state.insertHotKey.readableString) 随时键入")
+                        Text("后台静默常驻 · 不占程序坞与菜单栏 · 按 \(state.insertHotKey.readableString) 随时键入")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
@@ -420,7 +420,7 @@ struct ContentView: View {
                 Label("已保存的格式（点击立即切换）", systemImage: "list.bullet.rectangle")
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
-                Text("右键程序坞图标也可快速切换")
+                Text("聚焦搜索「快时」可随时唤出本窗口")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -619,7 +619,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("开机自动启动")
                         .font(.system(size: 12.5, weight: .medium))
-                    Text("登录 macOS 后自动在程序坞就绪，随时响应 \(state.insertHotKey.readableString)")
+                    Text("登录 macOS 后自动在后台静默就绪，随时响应 \(state.insertHotKey.readableString)")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -644,6 +644,12 @@ struct ContentView: View {
 
                 Button("恢复默认格式库") {
                     state.resetDefaultPresets()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button("退出快时", role: .destructive) {
+                    NSApp.terminate(nil)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
