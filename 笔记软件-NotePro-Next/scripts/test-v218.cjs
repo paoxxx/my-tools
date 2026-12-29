@@ -141,7 +141,7 @@ app.whenReady().then(async () => {
   const st0 = await run('App.getControllerState()');
   assert.equal(st0.keySlots.length, 20, '20 custom key slots');
   assert.equal(st0.keySlots.every((k) => k === ''), true, 'all unedited slot keys default to empty');
-  assert.equal(st0.tools.length, 18, 'all 18 non-archived regular tools auto-placed into 20 slots');
+  assert.equal(st0.tools.length, 19, 'all 19 non-archived regular tools auto-placed into 20 slots');
   assert.ok(!st0.tools.some((t) => t.id === 'action-meeting-link'), 'action-meeting-link removed');
   assert.ok(!st0.hiddenTools.some((t) => t.id === 'action-meeting-link'), 'action-meeting-link not in hidden');
   assert.ok(!st0.tools.some((t) => t.id === 'sketch' || t.id === 'action-inline-mind' || t.id === 'hl2'), 'archived tools & hl2 not auto-filled');
@@ -450,7 +450,7 @@ app.whenReady().then(async () => {
   assert.deepEqual(migCheck.st.keySlots.slice(0, 11), ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C'], 'preserved user QWERASDFZXC keys');
   assert.deepEqual(migCheck.st.keySlots.slice(11), ['', '', '', '', '', '', '', '', ''], 'cleared unedited legacy -/+ keys and left new slots 14-20 empty');
   assert.deepEqual(migCheck.st.fixedTools.map((t) => t.id), ['action-pdf'], 'kept existing fixed tool untouched');
-  assert.equal(migCheck.st.tools.length, 17, 'auto-filled remaining 17 regular tools into shortcut bar (18 total minus 1 in fixed)');
+  assert.equal(migCheck.st.tools.length, 18, 'auto-filled remaining 18 regular tools into shortcut bar (19 total minus 1 in fixed)');
   assert.deepEqual(migCheck.st.tools.slice(0, 8).map((t) => t.id), ['pen1', 'exam', 'note', 'hl', 'laser', 'hand', 'eraser', 'anno'], 'kept original shortcut tool order first');
   assert.ok(!migCheck.st.tools.some((t) => t.id === 'sketch' || t.id === 'action-inline-mind' || t.id === 'hl2'), 'excluded archived tools & hl2 during migration auto-fill');
   assert.equal(migCheck.st.hiddenTools.length, 3, 'only sketch, action-inline-mind, hl2 remain in hidden warehouse');

@@ -7,15 +7,23 @@ const { spawn, execFile } = require('node:child_process');
 
 const CONTROLLER_APP_PATH = '/Applications/NotePro-Next 控制器.app';
 
-function createBridge({ app, ipcMain }, getWin, rootDir) {
+function createBridge({ app, ipcMain }, getWin, rootDir, opts = {}) {
+  const onSidebarDockSync = typeof opts.onSidebarDockSync === 'function' ? opts.onSidebarDockSync : null;
   const token = crypto.randomBytes(24).toString('hex');
   const bridgeFile = path.join(app.getPath('userData'), 'controller-bridge.json');
   const clients = new Set();
+  const rpcHandlers = new Map();
   let lastState = null;
   let server = null;
   let port = 0;
   let devChild = null;
   let shuttingDown = false;
+
+  function registerRpc(method, handler) {
+    if (typeof method === 'string' && typeof handler === 'function') {
+      rpcHandlers.set(method, handler);
+    }
+  }
 
   function sendSSE(res, event, data) {
     try {
@@ -38,6 +46,7 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
         ...w.getBounds(),
         minimized: w.isMinimized(),
         visible: w.isVisible(),
+        fullScreen: w.isFullScreen(),
       };
     } catch { return null; }
   }
@@ -55,7 +64,7 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
       return;
     }
     if (boundsTimer) return;
-    boundsTimer = setTimeout(emit, 24);
+    boundsTimer = setTimeout(emit, 16);
   }
 
   function hasClients() {
@@ -66,9 +75,16 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
   }
 
   function toggleExternalSidebar(force) {
-    if (!hasClients()) return false;
+    if (!hasClients()) {
+      launchController(true);
+      return true;
+    }
     const b = getMainBounds();
-    broadcast('sidebarToggle', { force: force === undefined ? null : !!force, mainBounds: b });
+    // 支持工具栏与快捷键切换收起/展开（force 为 boolean 时按指定方向，否则切换显隐）
+    broadcast('sidebarToggle', {
+      force: typeof force === 'boolean' ? force : null,
+      mainBounds: b,
+    });
     return true;
   }
 
@@ -131,7 +147,13 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
   }
 
   function start() {
-    if (server) return Promise.resolve({ port, token });
+    shuttingDown = false;
+    if (server && server.listening) {
+      if (!fs.existsSync(bridgeFile)) writeBridgeFile();
+      return Promise.resolve({ port, token });
+    }
+    server = null;
+    port = 0;
     return new Promise((resolve, reject) => {
       server = http.createServer((req, res) => {
         const url = new URL(req.url || '/', 'http://127.0.0.1');
@@ -164,6 +186,34 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
           res.end(JSON.stringify({ ok: true, state: lastState }));
           return;
         }
+        if (req.method === 'POST' && url.pathname === '/rpc') {
+          let body = '';
+          req.on('data', (chunk) => { body += chunk; if (body.length > 2 * 1024 * 1024) req.destroy(); });
+          req.on('end', async () => {
+            let payload = null;
+            try { payload = JSON.parse(body || '{}'); } catch {
+              res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, error: 'bad json' }));
+              return;
+            }
+            const method = payload && typeof payload.method === 'string' ? payload.method : '';
+            const handler = rpcHandlers.get(method);
+            if (!handler) {
+              res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, error: 'unknown rpc: ' + method }));
+              return;
+            }
+            try {
+              const data = await handler(payload.params || {});
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: true, data }));
+            } catch (err) {
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, error: err?.message || 'rpc failed' }));
+            }
+          });
+          return;
+        }
         if (req.method === 'POST' && url.pathname === '/cmd') {
           let body = '';
           req.on('data', (chunk) => { body += chunk; if (body.length > 512 * 1024) req.destroy(); });
@@ -178,7 +228,15 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
               focusMainWindow();
             } else if (cmd.type === 'raise:main') {
               raiseMainInactive();
+            } else if (cmd.type === 'sidebar:dockSync') {
+              if (onSidebarDockSync) {
+                try { onSidebarDockSync(cmd.width, cmd); } catch { /* 忽略 */ }
+              }
+              pushMainBounds(true);
             } else {
+              if (cmd.refocusMainBefore) {
+                focusMainWindow();
+              }
               const w = getWin();
               if (w && !w.isDestroyed()) {
                 w.webContents.send('ctrl:cmd', cmd);
@@ -207,7 +265,12 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
 
   function launchController(force) {
     if (!force && process.env.NP_NO_CONTROLLER === '1') return false;
-    if (clients.size > 0 && !force) return true;
+    if (hasClients()) {
+      if (force) {
+        broadcast('sidebarToggle', { force: true, mainBounds: getMainBounds() });
+      }
+      return true;
+    }
     // 若已安装独立伴生 App，直接通过 macOS open 唤起（独立 Dock 图标、独立进程、不被腾讯会议采到）
     if (process.platform === 'darwin' && fs.existsSync(CONTROLLER_APP_PATH)) {
       execFile('open', ['-a', CONTROLLER_APP_PATH], () => {});
@@ -228,12 +291,27 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
     } catch { return false; }
   }
 
+  async function ensureRunning() {
+    if (server && server.listening) {
+      if (!fs.existsSync(bridgeFile)) writeBridgeFile();
+      return { port, token };
+    }
+    return start();
+  }
+
   ipcMain.on('ctrl:state', (e, state) => {
     lastState = state;
     broadcast('state', state);
   });
-  ipcMain.handle('ctrl:open', () => launchController(true));
-  ipcMain.handle('ctrl:toggleSidebar', (e, force) => {
+  ipcMain.on('vp:time', (e, payload) => {
+    broadcast('vpTime', payload || {});
+  });
+  ipcMain.handle('ctrl:open', async () => {
+    await ensureRunning().catch(() => {});
+    return launchController(true);
+  });
+  ipcMain.handle('ctrl:toggleSidebar', async (e, force) => {
+    await ensureRunning().catch(() => {});
     const ok = toggleExternalSidebar(force);
     return { ok, external: ok };
   });
@@ -261,9 +339,11 @@ function createBridge({ app, ipcMain }, getWin, rootDir) {
 
   return {
     start,
+    ensureRunning,
     launchController,
     sendToast,
     broadcast,
+    registerRpc,
     pushMainBounds,
     notifyMainFocus,
     notifyMainVisibility,

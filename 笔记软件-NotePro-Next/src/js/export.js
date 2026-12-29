@@ -32,9 +32,25 @@
     const root = document.getElementById('root');
     root.innerHTML = '';
     const m = C.layoutFullMind(mind);
+    let minX = 0, minY = 0, maxX = m.w, maxY = m.h;
+    if (Array.isArray(mind.relations) && mind.relations.length && C.computeRelationGeometry) {
+      const boxMap = new Map(m.boxes.map((b) => [b.id, b]));
+      for (const rel of mind.relations) {
+        const geo = C.computeRelationGeometry(rel, boxMap);
+        if (!geo) continue;
+        for (const pt of [geo.p0, geo.p3, geo.c1, geo.c2, geo.mid]) {
+          minX = Math.min(minX, pt.x - 24);
+          minY = Math.min(minY, pt.y - 24);
+          maxX = Math.max(maxX, pt.x + 24);
+          maxY = Math.max(maxY, pt.y + 24);
+        }
+      }
+    }
     const padX = 56, padY = 56;
-    const pageW = Math.max(420, Math.ceil(m.w + padX * 2));
-    const pageH = Math.max(420, Math.ceil(m.h + padY * 2));
+    const offX = padX - Math.min(0, minX);
+    const offY = padY - Math.min(0, minY);
+    const pageW = Math.max(420, Math.ceil(maxX - Math.min(0, minX) + padX * 2));
+    const pageH = Math.max(420, Math.ceil(maxY - Math.min(0, minY) + padY * 2));
     const wMm = (pageW / C.MM).toFixed(2);
     const hMm = (pageH / C.MM).toFixed(2);
     let st = document.getElementById('pagesize');
@@ -45,7 +61,7 @@
     page.style.width = pageW + 'px';
     page.style.height = pageH + 'px';
     const holder = document.createElement('div');
-    holder.style.cssText = `position:absolute;left:${padX}px;top:${padY}px;`;
+    holder.style.cssText = `position:absolute;left:${offX}px;top:${offY}px;`;
     C.renderFullMind(mind, holder, { layout: m, exportMode: true });
     page.appendChild(holder);
     addWatermark(page, opts.wm, pageH, pageW);

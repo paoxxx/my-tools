@@ -20,10 +20,6 @@ const EXAMPLE_PROMPTS = [
     label: '✏️ 把明天巴旦木改到下午3点',
     text: '把明天巴旦木的课改到下午3点到4点',
   },
-  {
-    label: '🧪 27号周日15h满课样本',
-    text: '27号周日排满15小时实验数据',
-  },
 ];
 
 export function setupCommandConsole(store, callbacks) {
@@ -171,20 +167,6 @@ export function setupCommandConsole(store, callbacks) {
         <div class="fb-text"><strong>🤔 未识别</strong>：${escapeHtml(plan.error)}</div>
         <div class="fb-actions"><button class="fb-btn" data-fb="close">知道了</button></div>
       `);
-      return;
-    }
-
-    if (plan.intent === 'seed27') {
-      const cnt = store.seedDec27Experiment(true);
-      inputEl.value = '';
-      showInfoFeedback('success', `
-        <div class="fb-text"><strong>🧪 已填充27日15h满课样本</strong>（${cnt}节 · 🪙¥3000）</div>
-        <div class="fb-actions">
-          <button class="fb-btn fb-go" data-fb="jump" data-date="2026-12-27">看27日</button>
-          <button class="fb-btn" data-fb="close">×</button>
-        </div>
-      `);
-      callbacks.onFocusDate(parseDateISO('2026-12-27'), 8 * 60 + 30);
       return;
     }
 

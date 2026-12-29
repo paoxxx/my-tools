@@ -37,8 +37,10 @@ app.whenReady().then(async () => {
   fixture.destroy();
   const {library,register} = require('../src/pdf/library.js');
   register({app,ipcMain,dialog},()=>win,()=>temp);
-  for (const key of ['notes:list','fonts:list','scenes:list']) ipcMain.handle(key,()=>[]);
-  for (const key of ['notes:save','app:stale','win:ratio']) ipcMain.handle(key,()=>false);
+  for (const key of ['notes:list','fonts:list','scenes:list','minds:list']) ipcMain.handle(key,()=>[]);
+  for (const key of ['notes:getDir','minds:getDir']) ipcMain.handle(key,()=>({dir:temp,defaultDir:temp,isDefault:true}));
+  for (const key of ['notes:save','minds:save','app:stale','win:ratio']) ipcMain.handle(key,()=>false);
+  ipcMain.handle('rec:status',()=>({recording:false}));
   const c = win.webContents;
   const errors = [];
   c.on('console-message',(_,level,msg,line,file)=>{ if(level>=3){ errors.push(msg);console.error(msg,line,file); } });
@@ -67,7 +69,7 @@ app.whenReady().then(async () => {
   await win.loadFile(path.join(root,'src/index.html'));
   await wait('!!window.App?.S.layout');
   const before = await run('JSON.stringify(App.S.doc)');
-  await click('#btn-more'); await click('#btn-pdf');
+  await run('App.doAction("pdfLibrary"); true');
   await wait('document.querySelector("#pdf").open');
   await shot('empty');
   await click('[data-pdf=choose]');
@@ -139,11 +141,110 @@ app.whenReady().then(async () => {
   await run('document.querySelector("#pdf-page").focus(); document.querySelector("#pdf-page").value="72"');
   await key('Enter');
   await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-72-")');
+  assert.equal(await run('document.querySelector("#pdf-hud-page").value'),'72');
+
+  // --- 新增 PDF 阅读器能力验证：底部控制栏跳页、进度条、双击/按钮放大、左右滑动翻页（触控板+鼠标拖拽+边缘按钮） ---
+  // 1) 底部 HUD 页码输入 + 点击“跳转”按钮
+  await run('const el=document.querySelector("#pdf-hud-page"); el.focus(); el.value="20";');
+  await click('[data-pdf-hud=jump]');
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-20-")');
+  assert.equal(await run('document.querySelector("#pdf-page").value'),'20');
+
+  // 2) 快捷键 G 聚焦底部页码框并回车跳转
+  await run('document.querySelector("#pdf-view").focus();');
+  await key('g');
+  assert.equal(await run('document.activeElement.id'),'pdf-hud-page');
+  await run('document.activeElement.value="25"');
+  await key('Enter');
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-25-")');
+
+  // 3) 底部页码进度条快速跳转
+  await run('const r=document.querySelector("#pdf-hud-range"); r.value="30"; r.dispatchEvent(new Event("input")); r.dispatchEvent(new Event("change"));');
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-30-")');
+
+  // 4) 触控板双指水平左滑 -> 下一页（并校验惯性余波不会连翻多页）
+  await run(`(() => {
+    const v = document.querySelector("#pdf-view");
+    for (let i = 0; i < 6; i++) {
+      v.dispatchEvent(new WheelEvent("wheel", { deltaX: 28, deltaY: 0, bubbles: true, cancelable: true }));
+    }
+  })()`);
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-31-")');
+  await sleep(320); // 等待惯性锁自然释放
+
+  // 5) 触控板双指水平右滑 -> 上一页
+  await run(`(() => {
+    const v = document.querySelector("#pdf-view");
+    for (let i = 0; i < 4; i++) {
+      v.dispatchEvent(new WheelEvent("wheel", { deltaX: -24, deltaY: 0, bubbles: true, cancelable: true }));
+    }
+  })()`);
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-30-")');
+  await sleep(320);
+
+  // 6) 鼠标左右拖拽滑动翻页（先确保处于整页 100% 状态）
+  await click('[data-pdf-hud=fit]');
+  await sleep(60);
+  await run(`(() => {
+    const v = document.querySelector("#pdf-view");
+    v.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 7, button: 0, clientX: 620, clientY: 380, bubbles: true }));
+    v.dispatchEvent(new PointerEvent("pointermove", { pointerId: 7, button: 0, clientX: 520, clientY: 382, bubbles: true }));
+    v.dispatchEvent(new PointerEvent("pointerup", { pointerId: 7, button: 0, clientX: 500, clientY: 382, bubbles: true }));
+  })()`);
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-31-")');
+  await run(`(() => {
+    const v = document.querySelector("#pdf-view");
+    v.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 8, button: 0, clientX: 460, clientY: 380, bubbles: true }));
+    v.dispatchEvent(new PointerEvent("pointermove", { pointerId: 8, button: 0, clientX: 560, clientY: 381, bubbles: true }));
+    v.dispatchEvent(new PointerEvent("pointerup", { pointerId: 8, button: 0, clientX: 580, clientY: 381, bubbles: true }));
+  })()`);
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-30-")');
+
+  // 7) 左右边缘悬浮翻页按钮
+  await click('.pdf-side-nav.next');
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-31-")');
+  await click('.pdf-side-nav.prev');
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-30-")');
+
+  // 8) 双击单页放大到 200%，按钮继续放大，再点击整页还原
+  const baseW = await run('document.querySelector("#pdf-sheet img").getBoundingClientRect().width');
+  await run('document.querySelector("#pdf-view").dispatchEvent(new MouseEvent("dblclick",{clientX:540,clientY:380,bubbles:true}))');
+  await sleep(100);
+  const dblW = await run('document.querySelector("#pdf-sheet img").getBoundingClientRect().width');
+  assert.ok(dblW > baseW * 1.8, 'double-click should magnify single page to ~200%');
+  assert.equal(await run('document.querySelector("[data-pdf-hud=fit]").textContent'),'200%');
+  await click('[data-pdf-hud=larger]');
+  await sleep(100);
+  assert.equal(await run('document.querySelector("[data-pdf-hud=fit]").textContent'),'250%');
+  await shot('reader-zoomed');
+  // 放大居中态下轻微水平滑用于平移，不应误翻页
+  await run(`(() => {
+    const v = document.querySelector("#pdf-view");
+    if (v.scrollWidth > v.clientWidth + 4) {
+      v.scrollLeft = Math.floor((v.scrollWidth - v.clientWidth) / 2);
+      v.dispatchEvent(new WheelEvent("wheel", { deltaX: 80, deltaY: 0, bubbles: true, cancelable: true }));
+    }
+  })()`);
+  await sleep(80);
+  assert.equal(await run('document.querySelector("#pdf-hud-page").value'),'30');
+  await click('[data-pdf-hud=fit]');
+  await sleep(80);
+  assert.equal(await run('document.querySelector("[data-pdf-hud=fit]").textContent'),'整页');
+
   await key('End');
   await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-96-")');
   await key('Escape');
   await wait('document.querySelector(".pdf-tile.current")?.textContent==="96"');
   assert.ok(await run('document.querySelector("#pdf-scroll").scrollTop>100'));
+  // 9) 总览视图右下角快捷页码跳转直达单页阅读
+  await run('const op=document.querySelector("#pdf-overview-page"); op.focus(); op.value="18";');
+  await click('#pdf-overview-jump button[type=submit]');
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-18-")');
+  // 返回到第 96 页保持原测试续读断言
+  await key('End');
+  await wait(loaded+' && document.querySelector("#pdf-sheet img").src.includes("-96-")');
+  await key('Escape');
+  await wait('document.querySelector(".pdf-tile.current")?.textContent==="96"');
   await key('Escape');
   await click('.pdf-tile');
   assert.match(await run('document.querySelector("[data-pdf=resume]").textContent'),/96/);

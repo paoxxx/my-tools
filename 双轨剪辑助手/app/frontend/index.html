@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>双轨剪辑助手</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-icon">双</span>
+          <span class="brand-name">双轨剪辑助手</span>
+        </div>
+        <div class="divider-v"></div>
+        <button id="btnPickVideo" class="btn btn-primary btn-sm">选择视频文件</button>
+        <button id="btnToggleLibrary" class="btn btn-ghost btn-sm">视频列表</button>
+        <span id="currentFileLabel" class="current-file-label">未加载视频</span>
+      </div>
+      <div class="topbar-right">
+        <button id="btnOpenDownloadsDir" class="btn btn-ghost btn-sm" title="打开系统「下载」文件夹">下载文件夹</button>
+        <button id="btnOpenTencentDir" class="btn btn-ghost btn-sm" title="打开 文稿/TencentMeeting">腾讯会议目录</button>
+        <button id="btnOpenExportDir" class="btn btn-ghost btn-sm" title="打开 文稿/双轨剪辑助手/02-导出成品">导出成品目录</button>
+      </div>
+    </header>
+
+    <!-- Collapsible Video Library Drawer -->
+    <div id="libraryDrawer" class="library-drawer hidden">
+      <div class="library-header">
+        <div class="library-title">快速载入视频（自动扫描「下载」文件夹与「腾讯会议」）</div>
+        <div class="library-actions">
+          <button id="btnRefreshLibrary" class="btn btn-ghost btn-xs">刷新列表</button>
+          <button id="btnCloseLibrary" class="btn btn-ghost btn-xs">收起</button>
+        </div>
+      </div>
+      <div id="libraryList" class="library-list"></div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Welcome Overlay when no video selected -->
+      <section id="welcomeView" class="welcome-view">
+        <div class="welcome-card">
+          <div class="welcome-badge">一对一授课 / 访谈专用 · 本地离线运行</div>
+          <h1>导入腾讯会议视频，一键按音色分离双轨</h1>
+          <p class="welcome-desc">
+            打开视频后自动匹配同名腾讯会议逐字稿 `.md`，画面内同步显示实时字幕方便快速定位；选好片段后一键导出「静音画面 MP4 + 老师/学生各自独立等长 WAV 音轨 + 纯字幕 SRT」，直接全选拖进剪映即可单轨变声。
+          </p>
+          <div class="welcome-cta">
+            <button id="btnWelcomePick" class="btn btn-primary btn-lg">从「下载」选择视频文件</button>
+            <button id="btnWelcomeOpenDownloads" class="btn btn-secondary btn-lg">打开「下载」文件夹</button>
+          </div>
+          <div class="welcome-recent">
+            <div class="welcome-recent-header">
+              <span>最近视频（点击直接打开）</span>
+              <button id="btnWelcomeRefresh" class="btn btn-ghost btn-xs">刷新</button>
+            </div>
+            <div id="welcomeVideoList" class="welcome-video-list">
+              <div class="empty-hint">正在扫描文件夹...</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Editor View -->
+      <section id="editorView" class="editor-view hidden">
+        <!-- Left Pane: Video + Timeline + Export -->
+        <div class="left-pane">
+          <!-- Video Stage -->
+          <div class="video-stage">
+            <video id="videoPlayer" preload="metadata" playsinline></video>
+            <div id="audioOnlyBadge" class="audio-only-badge hidden">纯音频文件预览模式</div>
+            <div id="auditionBanner" class="audition-banner hidden"></div>
+            <div id="videoSubtitleOverlay" class="video-subtitle-overlay hidden">
+              <span id="overlaySpkBadge" class="overlay-spk-badge"></span>
+              <span id="overlaySubText" class="overlay-sub-text"></span>
+            </div>
+          </div>
+
+          <!-- Transport & Audition Bar -->
+          <div class="transport-bar">
+            <div class="transport-group">
+              <button id="btnPlayPause" class="btn btn-primary btn-sm" title="空格键播放/暂停">播放</button>
+              <button id="btnBack5" class="btn btn-ghost btn-xs" title="方向左键">-5秒</button>
+              <button id="btnFwd5" class="btn btn-ghost btn-xs" title="方向右键">+5秒</button>
+              <span id="timeDisplay" class="time-display">00:00.0 / 00:00.0</span>
+            </div>
+
+            <div class="transport-group">
+              <button id="btnToggleOverlay" class="btn btn-secondary btn-xs active-toggle" title="在视频画面下方实时显示当前字幕（仅预览提示用，不会压印进导出视频）">画面字幕：开</button>
+              <div class="seg-group" id="speedGroup" title="倍速预览">
+                <button class="seg-btn active" data-speed="1">1x</button>
+                <button class="seg-btn" data-speed="1.25">1.25x</button>
+                <button class="seg-btn" data-speed="1.5">1.5x</button>
+                <button class="seg-btn" data-speed="2">2x</button>
+              </div>
+              <div class="seg-group" id="auditionGroup" title="实时试听分轨效果（无需等待导出）">
+                <button class="seg-btn active" data-audition="all">原声</button>
+                <button class="seg-btn" data-audition="0" id="btnAudition0">仅听老师</button>
+                <button class="seg-btn" data-audition="1" id="btnAudition1">仅听学生</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dual-Track Timeline -->
+          <div class="timeline-card">
+            <div class="timeline-header">
+              <div class="timeline-legend">
+                <span class="legend-item"><i class="dot dot-spk0"></i><span id="legendSpk0">老师音轨</span></span>
+                <span class="legend-item"><i class="dot dot-spk1"></i><span id="legendSpk1">学生音轨</span></span>
+                <span class="legend-tip">拖动选区左右白边，或在右侧字幕点击「设起点 / 设终点」</span>
+              </div>
+              <div class="selection-badge" id="selectionSummary">选区：全片</div>
+            </div>
+
+            <div class="timeline-canvas-wrap" id="timelineWrap">
+              <canvas id="timelineCanvas"></canvas>
+            </div>
+
+            <div class="trim-controls">
+              <div class="trim-input-group">
+                <button id="btnSetIn" class="btn btn-secondary btn-xs" title="快捷键 I">当前设为起点 [I]</button>
+                <input id="inputStart" class="time-input" value="00:00.0" title="格式 分:秒 或 时:分:秒" />
+              </div>
+              <div class="trim-input-group">
+                <button id="btnSetOut" class="btn btn-secondary btn-xs" title="快捷键 O">当前设为终点 [O]</button>
+                <input id="inputEnd" class="time-input" value="00:00.0" title="格式 分:秒 或 时:分:秒" />
+              </div>
+              <div class="trim-actions">
+                <button id="btnPlaySelection" class="btn btn-ghost btn-xs">播放选区</button>
+                <button id="btnResetRange" class="btn btn-ghost btn-xs">选回全片</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Speaker & Export Panel -->
+          <div class="export-card">
+            <div class="speaker-row">
+              <div class="speaker-field">
+                <span class="dot dot-spk0"></span>
+                <input id="spkName0" class="spk-name-input" value="老师" maxlength="16" />
+                <button class="btn btn-ghost btn-xs" id="btnSample0" title="跳转到该说话人的一句典型发言">听样本</button>
+              </div>
+              <button id="btnSwapSpeakers" class="btn btn-secondary btn-xs" title="如果老师和学生标反了，点此一键互换">⇄ 互换说话人</button>
+              <div class="speaker-field">
+                <span class="dot dot-spk1"></span>
+                <input id="spkName1" class="spk-name-input" value="学生" maxlength="16" />
+                <button class="btn btn-ghost btn-xs" id="btnSample1" title="跳转到该说话人的一句典型发言">听样本</button>
+              </div>
+            </div>
+
+            <div class="export-options-row">
+              <label class="opt-item">
+                <span>音轨格式</span>
+                <select id="selectAudioFormat" class="select-sm">
+                  <option value="wav" selected>WAV 无损（推荐进剪映）</option>
+                  <option value="m4a">M4A 高清（体积小）</option>
+                  <option value="mp3">MP3 通用</option>
+                </select>
+              </label>
+
+              <label class="opt-check" title="推荐勾选：导出静音画面，拖进剪映后只用两条独立音轨，不会重音">
+                <input type="checkbox" id="chkMuteVideo" checked />
+                <span>导出静音画面（推荐）</span>
+              </label>
+
+              <label class="opt-check" title="同步导出对应选区的纯字幕 SRT 文件（不带说话人名称，可直接拖进剪映）">
+                <input type="checkbox" id="chkExportSub" checked />
+                <span>导出纯字幕 SRT</span>
+              </label>
+
+              <label class="opt-check" title="推荐：导出前自动只对选中片段做毫秒级声纹边界精校（几秒完成），彻底防止切尾音和串音">
+                <input type="checkbox" id="chkAutoRefine" checked />
+                <span>导出前精校选区音轨（推荐）</span>
+              </label>
+
+              <button id="btnExport" class="btn btn-accent">导出视频 + 独立双音轨</button>
+            </div>
+
+            <!-- Export Progress & Result Banner -->
+            <div id="exportStatusBox" class="export-status-box hidden">
+              <div class="progress-row">
+                <span id="exportStatusText">准备导出...</span>
+                <span id="exportStatusPct">0%</span>
+              </div>
+              <div class="progress-track"><div id="exportProgressBar" class="progress-fill"></div></div>
+            </div>
+
+            <div id="exportResultBox" class="export-result-box hidden">
+              <div class="export-result-top">
+                <div>
+                  <strong class="result-ok-title">导出成功！</strong>
+                  <span id="exportResultMeta" class="result-meta"></span>
+                </div>
+                <button id="btnOpenLastExport" class="btn btn-primary btn-xs">在访达中打开成品文件夹</button>
+              </div>
+              <div id="exportResultFiles" class="export-result-files"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Pane: Subtitle & Speaker Diarization -->
+        <aside class="right-pane">
+          <div class="sub-header">
+            <div class="sub-header-top">
+              <h2>字幕定位与说话人校对</h2>
+              <div class="sub-controls">
+                <select id="selectNumSpeakers" class="select-sm" title="说话人数量">
+                  <option value="2" selected>2人</option>
+                  <option value="0">自动</option>
+                  <option value="3">3人</option>
+                  <option value="4">4人</option>
+                </select>
+                <button id="btnImportTranscript" class="btn btn-accent-sm" title="手动选择或更换腾讯会议 .md / .txt / .srt 逐字稿">导入逐字稿</button>
+                <button id="btnAnalyzeRange" class="btn btn-primary btn-xs" title="只对当前选中片段做毫秒级声纹边界精校（仅需几秒，确保双音轨不切尾音）">精校选区音轨</button>
+              </div>
+            </div>
+
+            <!-- Quick suggested transcripts from Downloads / TencentMeeting -->
+            <div id="suggestTranscriptBox" class="suggest-transcript-box hidden">
+              <div class="suggest-title">检测到可用逐字稿（点击秒速载入）：</div>
+              <div id="suggestTranscriptList" class="suggest-list"></div>
+            </div>
+
+            <!-- Source info badge -->
+            <div id="subSourceBanner" class="sub-source-banner hidden"></div>
+
+            <!-- Analysis Progress -->
+            <div id="analyzeStatusBox" class="analyze-status-box hidden">
+              <div class="progress-row">
+                <span id="analyzeStatusText">正在识别...</span>
+                <span id="analyzeStatusPct">0%</span>
+              </div>
+              <div class="progress-track"><div id="analyzeProgressBar" class="progress-fill"></div></div>
+            </div>
+
+            <!-- Search & Filter -->
+            <div class="sub-filter-bar">
+              <input id="inputSearchSub" class="search-input" placeholder="输入关键词搜索字幕，精准找片段..." />
+              <div class="filter-pills">
+                <button class="pill active" data-filter="all">全部</button>
+                <button class="pill" data-filter="0" id="pillSpk0">老师</button>
+                <button class="pill" data-filter="1" id="pillSpk1">学生</button>
+                <span id="subCountBadge" class="sub-count">0 句</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="sub-tip-bar">
+            提示：<strong>单击任意字幕气泡空白处或文字</strong>即可跳转画面；点击<strong>说话人标签</strong>可改归属
+          </div>
+
+          <div id="subtitleList" class="subtitle-list">
+            <div class="sub-empty">
+              <p>导入视频时将自动匹配同名腾讯会议 `.md` 逐字稿</p>
+              <p class="sub-empty-sub">若未自动匹配，请点上方「导入逐字稿」手动选择对应的 `.md` 文件。</p>
+            </div>
+          </div>
+        </aside>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

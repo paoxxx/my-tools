@@ -338,30 +338,24 @@ function extractCourseTitle(text, studentObj) {
   return '一对一课程';
 }
 
-function extractCustomFee(text) {
-  if (/免费|不收费|不计费|零元|0元/.test(text)) {
-    return { customFee: 0, billable: false };
+function extractCustomFee(text, isTrial = false) {
+  if (/免费|不收费|不计费|零元|0元|不花钱/.test(text)) {
+    return { customFee: 0, billable: false, pricingMode: 'free' };
   }
-  const feeMatch = text.match(/(?:费用|收费|价格|收|共)?\s*(\d+(?:\.\d+)?)\s*(?:元|块|块钱)/);
+  const feeMatch = text.match(/(?:费用|收费|价格|收|共|花)?\s*(\d+(?:\.\d+)?)\s*(?:元|块|块钱)/);
   if (feeMatch) {
-    return { customFee: Number(feeMatch[1]), billable: true };
+    return { customFee: Number(feeMatch[1]), billable: true, pricingMode: 'custom' };
   }
-  return { customFee: null, billable: undefined };
+  if (isTrial && /(?:付费|收费|花钱|有偿)/.test(text)) {
+    return { customFee: null, billable: true, pricingMode: 'paid_trial' };
+  }
+  return { customFee: null, billable: undefined, pricingMode: 'auto' };
 }
 
 // 主解析函数
 export function parseNaturalCommand(rawText, store) {
   const text = (rawText || '').trim();
   if (!text) return { ok: false, error: '请输入排课指令，例如：今天晚上7点到9点给张大大上课' };
-
-  // 特殊快捷指令：生成 27 号 15 小时实验数据
-  if (/(27号?|周日).*?(排满|实验|样本|测试数据)|(生成|重置|填充).*?(27|实验数据|满课)/.test(text)) {
-    return {
-      ok: true,
-      intent: 'seed27',
-      summary: '将在 2026-12-27（周日）从 08:30 到 23:30 排满 15 小时随机学员实验数据',
-    };
-  }
 
   const knownStudents = store.data.students;
   const studentName = extractStudentName(text, knownStudents);
@@ -421,16 +415,17 @@ export function parseNaturalCommand(rawText, store) {
       newEnd = Math.min(24 * 60, newStart + newTime.durationOnly);
     }
 
-    const feeInfo = extractCustomFee(after);
+    const feeInfo = extractCustomFee(after, /试听/.test(target.title || ''));
     const patch = {
       date: newDate,
       startMin: newStart,
       endMin: newEnd,
       status: 'rescheduled',
     };
-    if (feeInfo.customFee !== null) {
+    if (feeInfo.pricingMode && feeInfo.pricingMode !== 'auto') {
+      patch.pricingMode = feeInfo.pricingMode;
       patch.customFee = feeInfo.customFee;
-      patch.billable = feeInfo.billable;
+      if (feeInfo.billable !== undefined) patch.billable = feeInfo.billable;
     }
 
     const conflicts = store.findConflicts(newDate, newStart, newEnd, target.id);
@@ -451,8 +446,11 @@ export function parseNaturalCommand(rawText, store) {
   }
 
   const title = extractCourseTitle(text, studentObj);
-  const feeInfo = extractCustomFee(text);
-  const colorId = studentObj?.colorId || (/试听/.test(title) ? 'purple' : 'pink');
+  const isTrial = /试听/.test(title);
+  const isPrep = /备课|教研|休息/.test(title) && !studentName;
+  const lessonType = isTrial ? 'trial' : (isPrep ? 'other' : 'regular');
+  const feeInfo = extractCustomFee(text, isTrial);
+  const colorId = studentObj?.colorId || (isTrial ? 'purple' : 'pink');
 
   const items = dates.map(date => ({
     date,
@@ -463,8 +461,11 @@ export function parseNaturalCommand(rawText, store) {
     colorId,
     status: 'planned',
     note: timeInfo.noteExtra || '',
+    lessonType,
+    pricingMode: feeInfo.pricingMode || 'auto',
     customFee: feeInfo.customFee,
     billable: feeInfo.billable,
+    paymentStatus: 'unpaid',
   }));
 
   // 逐一检测是否存在时间冲突/重复时间
@@ -476,10 +477,7 @@ export function parseNaturalCommand(rawText, store) {
     }
   }
 
-  const durHours = (timeInfo.endMin - timeInfo.startMin) / 60;
-  const estFeePerLesson = feeInfo.billable === false
-    ? 0
-    : (feeInfo.customFee !== null ? feeInfo.customFee : durHours * (store.data.settings.hourlyRate || 200));
+  const estFeePerLesson = items.length ? store.getLessonFee(items[0]) : 0;
 
   return {
     ok: true,

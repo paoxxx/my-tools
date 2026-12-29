@@ -5,7 +5,6 @@ ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 APP_NAME="多巴胺排课表.app"
 APP_PATH="$DIST_DIR/$APP_NAME"
-ICONSET_DIR="$DIST_DIR/AppIcon.iconset"
 INSTALL_PATH="/Applications/$APP_NAME"
 
 echo "1) 清理旧构建产物..."
@@ -21,10 +20,10 @@ swiftc \
   "$ROOT_DIR/macos/main.swift" \
   -o "$APP_PATH/Contents/MacOS/DopamineSchedule"
 
-echo "3) 生成多巴胺炫彩图标 (.icns)..."
-swift "$ROOT_DIR/icon_gen.swift" "$ICONSET_DIR"
-iconutil -c icns "$ICONSET_DIR" -o "$APP_PATH/Contents/Resources/AppIcon.icns"
-rm -rf "$ICONSET_DIR"
+echo "3) 复用已生成的精美多巴胺应用图标 (.icns)..."
+if [ -f "$INSTALL_PATH/Contents/Resources/AppIcon.icns" ]; then
+  cp "$INSTALL_PATH/Contents/Resources/AppIcon.icns" "$APP_PATH/Contents/Resources/AppIcon.icns"
+fi
 
 echo "4) 复制 Info.plist 与模块化 Web 资源..."
 cp "$ROOT_DIR/macos/Info.plist" "$APP_PATH/Contents/Info.plist"

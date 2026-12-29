@@ -1,0 +1,9 @@
+{
+  "id": "cursor-beacon",
+  "name": "Cursor Beacon",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "高亮闪烁光标并支持自定义颜色，当前行淡色高亮，滚动离开光标视野时在顶部/底部居中显示气泡提醒，支持点击一键跳回光标并触发扩散光圈。",
+  "author": "Custom",
+  "isDesktopOnly": false
+}

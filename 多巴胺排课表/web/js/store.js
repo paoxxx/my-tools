@@ -1,85 +1,64 @@
-// 核心状态管理、撤销栈、学员记忆、记账本收入核算、27日实验数据与持久化模块
+// 核心状态管理、撤销栈、学员记忆、计价规则与周/月/年记账本与持久化模块
 import { loadPersistedData, savePersistedData } from './bridge.js';
-import { getMondayOfWeek, formatDateISO, addDays, intervalsOverlap } from './timeUtils.js';
+import { getMondayOfWeek, formatDateISO, addDays, intervalsOverlap, pad2 } from './timeUtils.js';
 import { pickNextColor, DOPAMINE_PALETTE, DEFAULT_FLUORESCENT_MARKS } from './palette.js';
+
+export const DEFAULT_PRICING = {
+  regularMode: 'hourly',     // 'hourly' 按小时 | 'per_lesson' 按节一口价
+  regularRate: 200,          // 正式课标准价格（元/小时 或 元/节）
+  trialDefaultPaid: false,   // 试听课默认是否收费（false=默认免费, true=默认收费）
+  trialMode: 'per_lesson',   // 'per_lesson' 按次一口价 | 'hourly' 按小时
+  trialRate: 100,            // 付费试听标准价格（元/次 或 元/小时）
+  customRules: [
+    { id: 'rule_mock', name: '全真模考专项', keyword: '模考', mode: 'hourly', rate: 240, enabled: false },
+    { id: 'rule_review', name: '答疑复盘', keyword: '答疑', mode: 'per_lesson', rate: 100, enabled: false },
+  ],
+};
+
+export function inferLessonType(lesson) {
+  if (!lesson) return 'regular';
+  if (lesson.lessonType === 'regular' || lesson.lessonType === 'trial' || lesson.lessonType === 'other') {
+    return lesson.lessonType;
+  }
+  const title = String(lesson.title || '');
+  if (/试听/.test(title)) return 'trial';
+  if (/备课|教研|休息/.test(title) && !lesson.studentName) return 'other';
+  return 'regular';
+}
+
+function normalizePricing(rawPricing, fallbackHourlyRate = 200) {
+  const baseRate = Math.max(0, Number(rawPricing?.regularRate ?? fallbackHourlyRate ?? 200) || 0);
+  return {
+    regularMode: rawPricing?.regularMode === 'per_lesson' ? 'per_lesson' : 'hourly',
+    regularRate: baseRate,
+    trialDefaultPaid: Boolean(rawPricing?.trialDefaultPaid),
+    trialMode: rawPricing?.trialMode === 'hourly' ? 'hourly' : 'per_lesson',
+    trialRate: Math.max(0, Number(rawPricing?.trialRate ?? 100) || 0),
+    customRules: Array.isArray(rawPricing?.customRules)
+      ? rawPricing.customRules.map(r => ({
+          id: r.id || `rule_${Math.random().toString(36).slice(2, 7)}`,
+          name: (r.name || '自定义课型').trim(),
+          keyword: (r.keyword || '').trim(),
+          mode: r.mode === 'per_lesson' ? 'per_lesson' : 'hourly',
+          rate: Math.max(0, Number(r.rate) || 0),
+          enabled: Boolean(r.enabled),
+        }))
+      : DEFAULT_PRICING.customRules.map(r => ({ ...r })),
+  };
+}
 
 function genId(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-// 生成 2026-12-27（周日）从 08:30 到 23:30 排满 15 小时的历史压力测试样本
-export function buildDec27ExperimentLessons() {
-  const targetDate = '2026-12-27';
-  const slots = [
-    { start: 8 * 60 + 30, dur: 90, student: '苏小满', title: '一对一结构化精讲', colorId: 'pink', note: '早课 · 综合分析单现象拆解' },
-    { start: 10 * 60, dur: 120, student: '陆星河', title: '全真模考与点评', colorId: 'cyan', note: '2小时连堂 · 国考真题全真计时' },
-    { start: 12 * 60, dur: 60, student: '林知夏', title: '答疑复盘 / 作业批改', colorId: 'yellow', note: '午间语音复盘与逐字稿纠偏' },
-    { start: 13 * 60, dur: 90, student: '沈清川', title: '真题专项拔高', colorId: 'orange', note: '应急应变稳准狠长实战' },
-    { start: 14 * 60 + 30, dur: 120, student: '顾念安', title: '一对一结构化精讲', colorId: 'purple', note: '2小时连堂 · 辩证类串子法+掀桌子法' },
-    { start: 16 * 60 + 30, dur: 90, student: '江屿白', title: '一对一试听测评', colorId: 'mint', note: '首次摸底测评与备考方案' },
-    { start: 18 * 60, dur: 60, student: '许嘉木', title: '情景模拟专项课', colorId: 'lime', note: '进情理法退全流程带练' },
-    { start: 19 * 60, dur: 120, student: '程一诺', title: '全真模考与点评', colorId: 'blue', note: '晚间黄金档 · 2小时高强度对练' },
-    { start: 21 * 60, dur: 90, student: '周砚书', title: '真题专项拔高', colorId: 'magenta', note: '人际关系与计划组织综合' },
-    { start: 22 * 60 + 30, dur: 60, student: '温如初', title: '冲刺押题复盘', colorId: 'coral', note: '睡前热点梳理与考前定调' },
-  ];
-
-  return slots.map((s, idx) => ({
-    id: `les_exp27_${idx + 1}_${Math.random().toString(36).slice(2, 5)}`,
-    date: targetDate,
-    startMin: s.start,
-    endMin: s.start + s.dur,
-    title: s.title,
-    studentName: s.student,
-    colorId: s.colorId,
-    status: 'planned',
-    note: s.note,
-    billable: true,
-    customFee: null, // null 表示自动按 时长×全局时薪(¥200/h) 计算
-  }));
-}
-
 function createDefaultData() {
-  const monday = getMondayOfWeek(new Date());
-  const d0 = formatDateISO(monday);
-  const d1 = formatDateISO(addDays(monday, 1));
-  const d2 = formatDateISO(addDays(monday, 2));
-  const d4 = formatDateISO(addDays(monday, 4));
-  const d5 = formatDateISO(addDays(monday, 5));
-
-  const students = [
-    {
-      id: 'stu_1',
-      name: '林小晴',
-      colorId: 'pink',
-      defaultCourse: '一对一结构化精讲',
-      totalPackage: 12,
-      note: '省考冲刺 · 综合分析薄弱',
-    },
-    {
-      id: 'stu_2',
-      name: '陈子豪',
-      colorId: 'cyan',
-      defaultCourse: '全真模考与点评',
-      totalPackage: 8,
-      note: '国考在职 · 晚上和周末方便',
-    },
-    {
-      id: 'stu_3',
-      name: '周雨桐',
-      colorId: 'purple',
-      defaultCourse: '一对一试听测评',
-      totalPackage: 6,
-      note: '事业单位 · 语速偏快需放慢',
-    },
-  ];
-
   const modules = [
     {
       id: 'mod_1',
       title: '一对一结构化精讲',
-      duration: 120,
+      duration: 90,
       colorId: 'pink',
-      note: '2小时连堂 · 框架搭建+例题循环',
+      note: '框架搭建 + 例题循环',
       billable: true,
     },
     {
@@ -124,74 +103,6 @@ function createDefaultData() {
     },
   ];
 
-  const baseLessons = [
-    {
-      id: 'les_demo_1',
-      date: d0,
-      startMin: 19 * 60,
-      endMin: 21 * 60,
-      title: '一对一结构化精讲',
-      studentName: '林小晴',
-      colorId: 'pink',
-      status: 'done',
-      note: '第4节 · 辩证类串子法演练',
-      billable: true,
-      customFee: null,
-    },
-    {
-      id: 'les_demo_2',
-      date: d1,
-      startMin: 19 * 60,
-      endMin: 21 * 60,
-      title: '全真模考与点评',
-      studentName: '陈子豪',
-      colorId: 'cyan',
-      status: 'done',
-      note: '3道真题限时15分钟',
-      billable: true,
-      customFee: null,
-    },
-    {
-      id: 'les_demo_3',
-      date: d2,
-      startMin: 14 * 60,
-      endMin: 15 * 60,
-      title: '教研备课 / 写逐字稿',
-      studentName: '',
-      colorId: 'mint',
-      status: 'done',
-      note: '整理本周高频真题示范稿',
-      billable: false,
-      customFee: 0,
-    },
-    {
-      id: 'les_demo_4',
-      date: d4,
-      startMin: 19 * 60 + 30,
-      endMin: 20 * 60 + 30,
-      title: '一对一试听测评',
-      studentName: '周雨桐',
-      colorId: 'purple',
-      status: 'planned',
-      note: '首次诊断课',
-      billable: true,
-      customFee: null,
-    },
-    {
-      id: 'les_demo_5',
-      date: d5,
-      startMin: 10 * 60,
-      endMin: 12 * 60,
-      title: '真题专项拔高',
-      studentName: '林小晴',
-      colorId: 'orange',
-      status: 'planned',
-      note: '应急应变 + 情景模拟',
-      billable: true,
-      customFee: null,
-    },
-  ];
-
   return {
     version: 4,
     settings: {
@@ -202,15 +113,19 @@ function createDefaultData() {
       endHour: 24,
       cardStyle: 'vivid',
       hourlyRate: 200,
+      pricing: normalizePricing(DEFAULT_PRICING, 200),
       useTimeRainbow: true,
-      demo27Seeded: false,
+      themeId: 'dopamine',  // 皮肤配色：'dopamine' | 'obsidian' | 'minimal' | 'morandi' | 'ocean'
+      hapticEnabled: true,  // 横向齿轮拨动日期时的震感开关（动效微震 + 触控板反馈）
+      watermarkPassthrough: true, // 小时数字底纹穿透显示在课程气泡内部
+      demo27Seeded: true,
       v3Migrated: true,
       v4Migrated: true,
     },
     marks: DEFAULT_FLUORESCENT_MARKS.map(m => ({ ...m })),
     modules,
-    students,
-    lessons: baseLessons,
+    students: [],
+    lessons: [],
   };
 }
 
@@ -234,6 +149,10 @@ class ScheduleStore {
     if (loaded && Array.isArray(loaded.lessons)) {
       const fallback = createDefaultData();
       const mergedSettings = { ...fallback.settings, ...(loaded.settings || {}) };
+      mergedSettings.pricing = normalizePricing(loaded.settings?.pricing, mergedSettings.hourlyRate);
+      if (mergedSettings.pricing.regularMode === 'hourly') {
+        mergedSettings.hourlyRate = mergedSettings.pricing.regularRate;
+      }
       if (!loaded.settings?.v4Migrated) {
         if ((mergedSettings.hourHeight || 96) < 124) mergedSettings.hourHeight = 128;
         mergedSettings.useTimeRainbow = true;
@@ -248,48 +167,48 @@ class ScheduleStore {
           : DEFAULT_FLUORESCENT_MARKS.map(m => ({ ...m })),
         modules: Array.isArray(loaded.modules) ? loaded.modules : fallback.modules,
         students: Array.isArray(loaded.students) ? loaded.students : fallback.students,
-        lessons: loaded.lessons.map(l => ({
-          billable: l.billable !== undefined ? l.billable : !(/备课|教研|休息/.test(l.title || '') && !l.studentName),
-          customFee: l.customFee !== undefined ? l.customFee : null,
-          markId: l.markId || '',
-          ...l,
-        })),
+        lessons: loaded.lessons.map(l => {
+          const lType = inferLessonType(l);
+          const billable = l.billable !== undefined ? l.billable : lType !== 'other';
+          let pricingMode = l.pricingMode;
+          if (!pricingMode) {
+            if (l.customFee !== null && l.customFee !== undefined && l.customFee !== '') {
+              pricingMode = Number(l.customFee) === 0 && billable === false ? 'free' : 'custom';
+            } else if (billable === false) {
+              pricingMode = 'free';
+            } else {
+              pricingMode = 'auto';
+            }
+          }
+          return {
+            ...l,
+            billable,
+            customFee: l.customFee !== undefined ? l.customFee : null,
+            markId: l.markId || '',
+            lessonType: lType,
+            pricingMode,
+            paymentStatus: l.paymentStatus === 'paid' ? 'paid' : 'unpaid',
+          };
+        }),
       };
     }
 
-    if (!this.data.settings.demo27Seeded) {
-      const hasDec27 = this.data.lessons.some(l => l.date === '2026-12-27');
-      if (!hasDec27) {
-        this._injectDec27Internal(false);
-      }
-      this.data.settings.demo27Seeded = true;
-      this.persist();
-    }
-
     this.notify();
   }
 
-  _injectDec27Internal(replaceExisting = false) {
-    if (replaceExisting) {
-      this.data.lessons = this.data.lessons.filter(l => l.date !== '2026-12-27');
-    }
-    const expLessons = buildDec27ExperimentLessons();
-    for (const l of expLessons) {
-      if (l.studentName) {
-        this.ensureStudentRemembered(l.studentName, l.colorId, l.title);
-      }
-      this.data.lessons.push(l);
-    }
-    return expLessons.length;
-  }
-
-  seedDec27Experiment(replaceExisting = true) {
+  clearAllSchedule({ clearStudents = true } = {}) {
+    const lessonCount = this.data.lessons.length;
+    const studentCount = clearStudents ? this.data.students.length : 0;
+    if (!lessonCount && !studentCount) return { lessonCount: 0, studentCount: 0 };
     this.pushUndo();
-    const count = this._injectDec27Internal(replaceExisting);
-    this.data.settings.demo27Seeded = true;
+    this.data.lessons = [];
+    if (clearStudents) {
+      this.data.students = [];
+      this.ui.filterStudent = '';
+    }
     this.persist();
     this.notify();
-    return count;
+    return { lessonCount, studentCount };
   }
 
   subscribe(fn) {
@@ -354,16 +273,208 @@ class ScheduleStore {
     this.notify();
   }
 
-  // ===== 记账本收入计算 =====
-  getLessonFee(lesson) {
-    if (!lesson || lesson.status === 'canceled') return 0;
-    if (lesson.billable === false) return 0;
-    if (lesson.customFee !== null && lesson.customFee !== undefined && lesson.customFee !== '') {
-      return Math.max(0, Number(lesson.customFee) || 0);
+  // ===== 计价规则与记账本收入计算 =====
+  getPricing() {
+    if (!this.data.settings.pricing) {
+      this.data.settings.pricing = normalizePricing(null, this.data.settings.hourlyRate || 200);
     }
-    const hours = Math.max(0, (lesson.endMin - lesson.startMin) / 60);
-    const rate = Math.max(0, Number(this.data.settings.hourlyRate) || 200);
-    return Math.round(hours * rate * 100) / 100;
+    return this.data.settings.pricing;
+  }
+
+  getPricingSummaryText() {
+    const p = this.getPricing();
+    const regUnit = p.regularMode === 'per_lesson' ? '/节' : '/h';
+    const trialStr = p.trialDefaultPaid
+      ? `试听¥${p.trialRate}${p.trialMode === 'hourly' ? '/h' : '/次'}`
+      : '试听免费';
+    return `正式¥${p.regularRate}${regUnit} · ${trialStr}`;
+  }
+
+  updatePricing(patch) {
+    this.pushUndo();
+    const merged = normalizePricing({ ...this.getPricing(), ...patch }, this.data.settings.hourlyRate);
+    this.data.settings.pricing = merged;
+    if (merged.regularMode === 'hourly') {
+      this.data.settings.hourlyRate = merged.regularRate;
+    }
+    this.persist();
+    this.notify();
+  }
+
+  resetTrialLessonsToAuto() {
+    this.pushUndo();
+    let count = 0;
+    for (const l of this.data.lessons) {
+      if (inferLessonType(l) === 'trial') {
+        l.lessonType = 'trial';
+        l.pricingMode = 'auto';
+        l.customFee = null;
+        l.billable = true;
+        count++;
+      }
+    }
+    this.persist();
+    this.notify();
+    return count;
+  }
+
+  getLessonPricingDetail(lesson) {
+    const p = this.getPricing();
+    const lessonType = inferLessonType(lesson);
+    const isTrial = lessonType === 'trial';
+    const isPaid = lesson?.paymentStatus === 'paid';
+    const hours = Math.max(0, ((lesson?.endMin || 0) - (lesson?.startMin || 0)) / 60);
+    const hoursStr = +hours.toFixed(2);
+
+    if (!lesson || lesson.status === 'canceled') {
+      return { fee: 0, label: '请假取消', ruleDesc: '已取消不计费', isTrial, isFree: true, lessonType, isPaid: false };
+    }
+
+    // 1. 显式指定免费 / 不计费
+    if (lesson.pricingMode === 'free' || (lesson.billable === false && lesson.pricingMode !== 'paid_trial' && lesson.pricingMode !== 'custom')) {
+      return {
+        fee: 0,
+        label: isTrial ? '免费试听' : '不计费',
+        ruleDesc: isTrial ? '本节免费试听' : '不计入收入',
+        isTrial,
+        isFree: true,
+        lessonType,
+        isPaid,
+      };
+    }
+
+    // 2. 自定义一口价
+    if (lesson.pricingMode === 'custom' || (lesson.customFee !== null && lesson.customFee !== undefined && lesson.customFee !== '')) {
+      const fee = Math.round(Math.max(0, Number(lesson.customFee) || 0) * 100) / 100;
+      return {
+        fee,
+        label: isTrial ? (fee > 0 ? '付费试听' : '免费试听') : '自定义价',
+        ruleDesc: `自定义一口价 ¥${fee}`,
+        isTrial,
+        isFree: fee <= 0,
+        lessonType,
+        isPaid,
+      };
+    }
+
+    // 3. 教研/非课项
+    if (lessonType === 'other') {
+      return {
+        fee: 0,
+        label: '教研/备课',
+        ruleDesc: '非教学收费项',
+        isTrial: false,
+        isFree: true,
+        lessonType,
+        isPaid: false,
+      };
+    }
+
+    // 4. 试听课规则（支持单节强制付费试听或跟随全局默认）
+    if (isTrial) {
+      const chargeTrial = lesson.pricingMode === 'paid_trial' || (lesson.pricingMode !== 'free' && p.trialDefaultPaid);
+      if (!chargeTrial) {
+        return {
+          fee: 0,
+          label: '免费试听',
+          ruleDesc: '按规则：试听免费',
+          isTrial: true,
+          isFree: true,
+          lessonType,
+          isPaid,
+        };
+      }
+      const fee = p.trialMode === 'hourly'
+        ? Math.round(hours * p.trialRate * 100) / 100
+        : Math.round(p.trialRate * 100) / 100;
+      const ruleDesc = p.trialMode === 'hourly'
+        ? `付费试听 ${hoursStr}h × ¥${p.trialRate}/h`
+        : `付费试听一口价 ¥${p.trialRate}/次`;
+      return {
+        fee,
+        label: '付费试听',
+        ruleDesc,
+        isTrial: true,
+        isFree: fee <= 0,
+        lessonType,
+        isPaid,
+      };
+    }
+
+    // 5. 正式课：优先匹配启用的自定义课型价目规则
+    const title = String(lesson.title || '');
+    for (const rule of (p.customRules || [])) {
+      if (!rule.enabled || !rule.keyword) continue;
+      if (title.includes(rule.keyword)) {
+        const fee = rule.mode === 'per_lesson'
+          ? Math.round(rule.rate * 100) / 100
+          : Math.round(hours * rule.rate * 100) / 100;
+        const ruleDesc = rule.mode === 'per_lesson'
+          ? `${rule.name} ¥${rule.rate}/节`
+          : `${rule.name} ${hoursStr}h × ¥${rule.rate}/h`;
+        return {
+          fee,
+          label: rule.name,
+          ruleDesc,
+          isTrial: false,
+          isFree: fee <= 0,
+          lessonType,
+          isPaid,
+        };
+      }
+    }
+
+    // 6. 正式课标准计价
+    const fee = p.regularMode === 'per_lesson'
+      ? Math.round(p.regularRate * 100) / 100
+      : Math.round(hours * p.regularRate * 100) / 100;
+    const ruleDesc = p.regularMode === 'per_lesson'
+      ? `正式课 ¥${p.regularRate}/节`
+      : `正式课 ${hoursStr}h × ¥${p.regularRate}/h`;
+    return {
+      fee,
+      label: '正式课',
+      ruleDesc,
+      isTrial: false,
+      isFree: fee <= 0,
+      lessonType,
+      isPaid,
+    };
+  }
+
+  getLessonFee(lesson) {
+    return this.getLessonPricingDetail(lesson).fee;
+  }
+
+  toggleLessonPayment(id) {
+    const l = this.data.lessons.find(x => x.id === id);
+    if (!l) return null;
+    this.pushUndo();
+    l.paymentStatus = l.paymentStatus === 'paid' ? 'unpaid' : 'paid';
+    this.persist();
+    this.notify();
+    return l.paymentStatus;
+  }
+
+  markLessonsPaid(ids, paid = true) {
+    if (!ids?.length) return 0;
+    this.pushUndo();
+    const idSet = new Set(ids);
+    let changed = 0;
+    for (const l of this.data.lessons) {
+      if (idSet.has(l.id)) {
+        const next = paid ? 'paid' : 'unpaid';
+        if (l.paymentStatus !== next) {
+          l.paymentStatus = next;
+          changed++;
+        }
+      }
+    }
+    if (changed > 0) {
+      this.persist();
+      this.notify();
+    }
+    return changed;
   }
 
   getDailyRevenue(dateIso, studentFilter = '') {
@@ -374,6 +485,260 @@ class ScheduleStore {
       total += this.getLessonFee(l);
     }
     return Math.round(total * 100) / 100;
+  }
+
+  // 全周期财务统计引擎（支持周 / 月 / 年 / 单日 / 全部汇总，输出 KPI、柱状图序列、流水明细与学员账单）
+  getPeriodFinanceReport(periodType = 'week', anchorDate = new Date(), opts = {}) {
+    const anchor = anchorDate instanceof Date ? new Date(anchorDate) : new Date(String(anchorDate) + 'T00:00:00');
+    const year = anchor.getFullYear();
+    const month = anchor.getMonth() + 1;
+    let periodLabel = '';
+    let startIso = '';
+    let endIso = '';
+    let dateMatcher = () => true;
+    const bars = [];
+
+    if (periodType === 'day') {
+      const iso = formatDateISO(anchor);
+      startIso = iso;
+      endIso = iso;
+      periodLabel = `${year}年${month}月${anchor.getDate()}日`;
+      dateMatcher = (d) => d === iso;
+      bars.push({ key: iso, label: `${month}/${anchor.getDate()}`, revenue: 0, paid: 0, count: 0, hours: 0 });
+    } else if (periodType === 'week') {
+      const monday = getMondayOfWeek(anchor);
+      const sunday = addDays(monday, 6);
+      startIso = formatDateISO(monday);
+      endIso = formatDateISO(sunday);
+      periodLabel = `${monday.getMonth() + 1}月${monday.getDate()}日 – ${sunday.getMonth() + 1}月${sunday.getDate()}日`;
+      const wkNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+      const daySet = new Set();
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(monday, i);
+        const iso = formatDateISO(d);
+        daySet.add(iso);
+        bars.push({ key: iso, label: wkNames[i], subLabel: `${d.getMonth() + 1}/${d.getDate()}`, revenue: 0, paid: 0, count: 0, hours: 0 });
+      }
+      dateMatcher = (d) => daySet.has(d);
+    } else if (periodType === 'month') {
+      const prefix = `${year}-${pad2(month)}`;
+      const lastDay = new Date(year, month, 0).getDate();
+      startIso = `${prefix}-01`;
+      endIso = `${prefix}-${pad2(lastDay)}`;
+      periodLabel = `${year}年${month}月`;
+      dateMatcher = (d) => d.startsWith(prefix);
+      // 按每月 1-7 / 8-14 / 15-21 / 22-28 / 29-月末 分为 4~5 段周统计柱
+      const ranges = [
+        [1, 7, '第1周'],
+        [8, 14, '第2周'],
+        [15, 21, '第3周'],
+        [22, 28, '第4周'],
+      ];
+      if (lastDay > 28) ranges.push([29, lastDay, '月末']);
+      for (const [s, e, lbl] of ranges) {
+        bars.push({ key: `${s}-${e}`, startDay: s, endDay: e, label: lbl, subLabel: `${s}-${e}日`, revenue: 0, paid: 0, count: 0, hours: 0 });
+      }
+    } else if (periodType === 'year') {
+      const prefix = `${year}-`;
+      startIso = `${year}-01-01`;
+      endIso = `${year}-12-31`;
+      periodLabel = `${year}年 全年`;
+      dateMatcher = (d) => d.startsWith(prefix);
+      for (let m = 1; m <= 12; m++) {
+        bars.push({ key: `${year}-${pad2(m)}`, label: `${m}月`, subLabel: '', revenue: 0, paid: 0, count: 0, hours: 0 });
+      }
+    } else {
+      periodLabel = '全部历史汇总';
+      dateMatcher = () => true;
+    }
+
+    const filterType = opts.typeFilter || 'all';       // all | regular | paid_trial | free_trial
+    const filterPay = opts.payFilter || 'all';         // all | paid | unpaid
+    const filterStudent = opts.studentFilter || '';
+
+    const rawPeriodLessons = this.data.lessons
+      .filter(l => l.status !== 'canceled' && dateMatcher(l.date))
+      .sort((a, b) => (a.date === b.date ? a.startMin - b.startMin : a.date.localeCompare(b.date)));
+
+    const stats = {
+      totalRevenue: 0,
+      paidRevenue: 0,
+      unpaidRevenue: 0,
+      doneRevenue: 0,
+      totalCount: 0,
+      totalHours: 0,
+      doneHours: 0,
+      regularCount: 0,
+      regularHours: 0,
+      regularRevenue: 0,
+      trialPaidCount: 0,
+      trialPaidRevenue: 0,
+      trialFreeCount: 0,
+      otherCount: 0,
+    };
+
+    const billMap = new Map();
+    const enrichedAll = [];
+
+    for (const l of rawPeriodLessons) {
+      const detail = this.getLessonPricingDetail(l);
+      const hrs = Math.max(0, (l.endMin - l.startMin) / 60);
+      const fee = detail.fee;
+      const isPaid = l.paymentStatus === 'paid';
+      const item = { lesson: l, detail, hours: hrs, fee, isPaid };
+      enrichedAll.push(item);
+
+      stats.totalCount += 1;
+      stats.totalHours += hrs;
+      stats.totalRevenue += fee;
+      if (fee > 0) {
+        if (isPaid) stats.paidRevenue += fee;
+        else stats.unpaidRevenue += fee;
+      }
+      if (l.status === 'done') {
+        stats.doneRevenue += fee;
+        stats.doneHours += hrs;
+      }
+
+      if (detail.lessonType === 'trial') {
+        if (fee > 0) {
+          stats.trialPaidCount += 1;
+          stats.trialPaidRevenue += fee;
+        } else {
+          stats.trialFreeCount += 1;
+        }
+      } else if (detail.lessonType === 'other') {
+        stats.otherCount += 1;
+      } else {
+        stats.regularCount += 1;
+        stats.regularHours += hrs;
+        stats.regularRevenue += fee;
+      }
+
+      // 填充趋势柱状图
+      if (periodType === 'day' && bars[0]) {
+        bars[0].revenue += fee;
+        if (isPaid) bars[0].paid += fee;
+        bars[0].count += 1;
+        bars[0].hours += hrs;
+      } else if (periodType === 'week') {
+        const b = bars.find(x => x.key === l.date);
+        if (b) {
+          b.revenue += fee;
+          if (isPaid) b.paid += fee;
+          b.count += 1;
+          b.hours += hrs;
+        }
+      } else if (periodType === 'month') {
+        const dayNum = Number(l.date.slice(8, 10));
+        const b = bars.find(x => dayNum >= x.startDay && dayNum <= x.endDay);
+        if (b) {
+          b.revenue += fee;
+          if (isPaid) b.paid += fee;
+          b.count += 1;
+          b.hours += hrs;
+        }
+      } else if (periodType === 'year') {
+        const ym = l.date.slice(0, 7);
+        const b = bars.find(x => x.key === ym);
+        if (b) {
+          b.revenue += fee;
+          if (isPaid) b.paid += fee;
+          b.count += 1;
+          b.hours += hrs;
+        }
+      } else if (periodType === 'all') {
+        const ym = l.date.slice(0, 7);
+        let b = bars.find(x => x.key === ym);
+        if (!b) {
+          b = { key: ym, label: ym.slice(2), subLabel: '', revenue: 0, paid: 0, count: 0, hours: 0 };
+          bars.push(b);
+        }
+        b.revenue += fee;
+        if (isPaid) b.paid += fee;
+        b.count += 1;
+        b.hours += hrs;
+      }
+
+      // 汇总学员账单（跳过无学员名的纯教研项）
+      if (l.studentName || fee > 0) {
+        const stuKey = l.studentName || '未填写学员';
+        let bill = billMap.get(stuKey);
+        if (!bill) {
+          bill = {
+            studentName: stuKey,
+            totalFee: 0,
+            paidFee: 0,
+            unpaidFee: 0,
+            totalCount: 0,
+            totalHours: 0,
+            regularCount: 0,
+            trialPaidCount: 0,
+            trialFreeCount: 0,
+            unpaidIds: [],
+            items: [],
+          };
+          billMap.set(stuKey, bill);
+        }
+        bill.totalFee += fee;
+        bill.totalCount += 1;
+        bill.totalHours += hrs;
+        if (fee > 0) {
+          if (isPaid) bill.paidFee += fee;
+          else {
+            bill.unpaidFee += fee;
+            bill.unpaidIds.push(l.id);
+          }
+        }
+        if (detail.lessonType === 'trial') {
+          if (fee > 0) bill.trialPaidCount += 1;
+          else bill.trialFreeCount += 1;
+        } else {
+          bill.regularCount += 1;
+        }
+        bill.items.push(item);
+      }
+    }
+
+    if (periodType === 'all') {
+      bars.sort((a, b) => a.key.localeCompare(b.key));
+    }
+
+    // 金额精度归整
+    for (const k of ['totalRevenue', 'paidRevenue', 'unpaidRevenue', 'doneRevenue', 'regularRevenue', 'trialPaidRevenue']) {
+      stats[k] = Math.round(stats[k] * 100) / 100;
+    }
+
+    const filteredItems = enrichedAll.filter(({ lesson, detail, fee, isPaid }) => {
+      if (filterStudent && lesson.studentName !== filterStudent) return false;
+      if (filterType === 'regular' && detail.lessonType !== 'regular') return false;
+      if (filterType === 'paid_trial' && !(detail.lessonType === 'trial' && fee > 0)) return false;
+      if (filterType === 'free_trial' && !(detail.lessonType === 'trial' && fee <= 0)) return false;
+      if (filterPay === 'paid' && !(fee > 0 && isPaid)) return false;
+      if (filterPay === 'unpaid' && !(fee > 0 && !isPaid)) return false;
+      return true;
+    });
+
+    const bills = [...billMap.values()]
+      .map(b => ({
+        ...b,
+        totalFee: Math.round(b.totalFee * 100) / 100,
+        paidFee: Math.round(b.paidFee * 100) / 100,
+        unpaidFee: Math.round(b.unpaidFee * 100) / 100,
+      }))
+      .sort((a, b) => (b.totalFee - a.totalFee) || (b.totalCount - a.totalCount));
+
+    return {
+      periodType,
+      periodLabel,
+      startIso,
+      endIso,
+      stats,
+      bars,
+      items: filteredItems,
+      allItems: enrichedAll,
+      bills,
+    };
   }
 
   getRevenueSummary(weekDates) {
@@ -484,7 +849,8 @@ class ScheduleStore {
       if (!colorId && stu) colorId = stu.colorId;
     }
     const title = (lessonInput.title || '一对一课程').trim();
-    const isPrep = /备课|教研|休息/.test(title) && !studentName;
+    const lessonType = lessonInput.lessonType || inferLessonType({ title, studentName });
+    const isPrep = lessonType === 'other';
     const lesson = {
       id: genId('les'),
       date: lessonInput.date,
@@ -497,6 +863,9 @@ class ScheduleStore {
       note: (lessonInput.note || '').trim(),
       billable: lessonInput.billable !== undefined ? lessonInput.billable : !isPrep,
       customFee: lessonInput.customFee !== undefined ? lessonInput.customFee : null,
+      lessonType,
+      pricingMode: lessonInput.pricingMode || (lessonInput.billable === false ? 'free' : (lessonInput.customFee !== null && lessonInput.customFee !== undefined ? 'custom' : 'auto')),
+      paymentStatus: lessonInput.paymentStatus === 'paid' ? 'paid' : 'unpaid',
       markId: lessonInput.markId || '',
     };
     this.data.lessons.push(lesson);
@@ -523,7 +892,8 @@ class ScheduleStore {
         if (!colorId && stu) colorId = stu.colorId;
       }
       const title = (inp.title || '一对一课程').trim();
-      const isPrep = /备课|教研|休息/.test(title) && !studentName;
+      const lessonType = inp.lessonType || inferLessonType({ title, studentName });
+      const isPrep = lessonType === 'other';
       const lesson = {
         id: genId('les'),
         date: inp.date,
@@ -536,6 +906,9 @@ class ScheduleStore {
         note: (inp.note || '').trim(),
         billable: inp.billable !== undefined ? inp.billable : !isPrep,
         customFee: inp.customFee !== undefined ? inp.customFee : null,
+        lessonType,
+        pricingMode: inp.pricingMode || (inp.billable === false ? 'free' : (inp.customFee !== null && inp.customFee !== undefined ? 'custom' : 'auto')),
+        paymentStatus: inp.paymentStatus === 'paid' ? 'paid' : 'unpaid',
         markId: inp.markId || '',
       };
       this.data.lessons.push(lesson);
@@ -754,20 +1127,38 @@ class ScheduleStore {
     }
     this.pushUndo();
     const fallback = createDefaultData();
+    const mergedSettings = { ...fallback.settings, ...(rawObj.settings || {}) };
+    mergedSettings.pricing = normalizePricing(rawObj.settings?.pricing, mergedSettings.hourlyRate);
     this.data = {
-      version: 3,
-      settings: { ...fallback.settings, ...(rawObj.settings || {}) },
+      version: 4,
+      settings: mergedSettings,
       marks: Array.isArray(rawObj.marks) && rawObj.marks.length ? rawObj.marks : this.data.marks,
       modules: Array.isArray(rawObj.modules) ? rawObj.modules : this.data.modules,
       students: Array.isArray(rawObj.students) ? rawObj.students : this.data.students,
-      lessons: rawObj.lessons,
+      lessons: rawObj.lessons.map(l => {
+        const lType = inferLessonType(l);
+        return {
+          ...l,
+          lessonType: lType,
+          pricingMode: l.pricingMode || (l.billable === false ? 'free' : (l.customFee !== null && l.customFee !== undefined ? 'custom' : 'auto')),
+          paymentStatus: l.paymentStatus === 'paid' ? 'paid' : 'unpaid',
+        };
+      }),
     };
     this.persist();
     this.notify();
   }
 
-  setWeekStart(mondayDate) {
-    this.ui.weekStart = getMondayOfWeek(mondayDate);
+  setWeekStart(dateObj, snapToMonday = false) {
+    this.ui.weekStart = snapToMonday
+      ? getMondayOfWeek(dateObj)
+      : new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+    this.notify();
+  }
+
+  shiftDays(deltaDays) {
+    if (!deltaDays) return;
+    this.ui.weekStart = addDays(this.ui.weekStart, deltaDays);
     this.notify();
   }
 

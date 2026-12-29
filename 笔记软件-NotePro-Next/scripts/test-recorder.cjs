@@ -101,18 +101,15 @@ app.whenReady().then(async () => {
   assert.ok(recordSlotKey && playerSlotKey, 'toolbar slot keys should be assigned');
   console.log('Toolbar keys assigned:', { recordSlotKey, playerSlotKey });
 
-  // 2) 验证左上角红点状态（无文字）
+  // 2) 验证左上角红点已取消隐藏（不干扰考场学生注意力）
   c.send('rec:state', { state: 'recording', startedAt: Date.now() });
   await sleep(100);
   const dotInfo = await run(`(() => {
     const el = document.querySelector('#rec-dot');
-    const r = el.getBoundingClientRect();
-    return { cls: el.className, text: el.textContent, top: r.top, left: r.left, w: r.width, h: r.height };
+    return { cls: el.className, display: getComputedStyle(el).display };
   })()`);
-  assert.ok(dotInfo.cls.includes('recording'), 'red dot should be recording');
-  assert.equal(dotInfo.text, '', 'red dot must contain no text');
-  assert.ok(dotInfo.top < 20 && dotInfo.left < 20, 'red dot should be in top-left corner');
-  assert.equal(await run('document.querySelector(\'#tools .tool[data-tool="action-record"]\').classList.contains("recording")'), true);
+  assert.equal(dotInfo.display, 'none', 'top-left red dot should stay hidden');
+  assert.equal(dotInfo.cls.includes('recording'), false, 'red dot should not pulse during recording');
   c.send('rec:state', { state: 'idle', startedAt: 0 });
   await sleep(80);
   assert.equal(await run('document.querySelector("#rec-dot").classList.contains("recording")'), false);

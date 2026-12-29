@@ -1,26 +1,82 @@
 /* 笔记软件 主进程 */
-const { app, BrowserWindow, ipcMain, dialog, Menu, shell, clipboard, nativeImage, globalShortcut } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, ipcMain, dialog, Menu, shell, clipboard, nativeImage, globalShortcut } = require('electron');
 const path = require('path');
 const normalizeNoteTitle = require('./src/js/note-title.js');
 const fs = require('fs');
-const { pathToFileURL } = require('url');
+const { pathToFileURL, fileURLToPath } = require('url');
 const { execFile } = require('child_process');
 
 app.setName('NotePro-Next');
 // 新版与原版完全隔离：不读取、不迁移、不覆盖原版设置。
 app.setPath('userData', path.join(app.getPath('appData'), 'NotePro-Next'));
 const SRC = path.join(__dirname, 'src');
-const notesDir = () => {
+const defaultNotesDir = () => {
   const d = path.join(app.getPath('documents'), 'NotePro-Next');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+};
+const notesDir = () => {
+  const custom = readCfg().notesDir;
+  if (custom && typeof custom === 'string' && path.isAbsolute(custom)) {
+    try {
+      fs.mkdirSync(custom, { recursive: true });
+      return custom;
+    } catch { /* 回退到默认目录 */ }
+  }
+  return defaultNotesDir();
+};
+const getNotesDirInfo = () => {
+  const dir = notesDir();
+  const def = defaultNotesDir();
+  const custom = readCfg().notesDir;
+  const isCustomDir = !!(custom && typeof custom === 'string' && path.isAbsolute(custom) && path.resolve(custom) !== path.resolve(def));
+  const shortName = dir ? dir.split('/').filter(Boolean).pop() || dir : 'NotePro-Next';
+  return { dir, shortName, isCustomDir };
+};
+// 文稿/上课留存：集中存放每次「课后分享」独立打包文件夹与软件可清理缓存，保持「下载」干净且便于后续一键清理
+const classArchiveDir = () => {
+  const d = path.join(app.getPath('documents'), '上课留存');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+};
+const classShareRootDir = () => {
+  const d = path.join(classArchiveDir(), '课后分享');
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+};
+const classCacheRootDir = () => {
+  const d = path.join(classArchiveDir(), '软件缓存');
   fs.mkdirSync(d, { recursive: true });
   return d;
 };
 
 let win = null;
-require('./src/pdf/library.js').register({ app, ipcMain, dialog }, () => win, notesDir);
-const recorder = require('./src/recorder/manager.js').register({ app, ipcMain, dialog, shell }, () => win, notesDir, readCfg, writeCfg);
-const controllerBridge = require('./src/controller/bridge.js').createBridge({ app, ipcMain }, () => win, __dirname);
+const pdfLib = require('./src/pdf/library.js');
+pdfLib.register({ app, ipcMain, dialog }, () => win, defaultNotesDir, classCacheRootDir);
+const controllerBridge = require('./src/controller/bridge.js').createBridge({ app, ipcMain }, () => win, __dirname, {
+  onSidebarDockSync: (sidebarWidth) => reserveLeftSpaceForSidebar(sidebarWidth),
+});
+const recorder = require('./src/recorder/manager.js').register({ app, ipcMain, dialog, shell, clipboard }, () => win, defaultNotesDir, readCfg, writeCfg, {
+  cacheRootDir: classCacheRootDir,
+  notifyCompanion: (msg, ms) => controllerBridge.broadcast('toast', { msg, ms: ms || 1800 }),
+  broadcastLive: (payload) => controllerBridge.broadcast('transcriptLive', payload),
+});
+recorder.registerBridgeRpc(controllerBridge);
+const mindStore = require('./src/mind/store.js').createMindStore(
+  { app, ipcMain, dialog, shell, BrowserWindow },
+  () => win,
+  defaultNotesDir,
+  readCfg,
+  writeCfg,
+  {
+    getExportDir: () => exportDir(),
+    setExportDir: (d) => { const c = readCfg(); c.exportDir = d; writeCfg(c); },
+  }
+);
+mindStore.registerIpc();
+// 教案功能（src/lesson/manager.js）已封存，保留源码按需随时可恢复启用
 const meetingLink = require('./src/recorder/meeting-link.js').register({ app, ipcMain, clipboard }, () => win, (msg, ms) => controllerBridge.sendToast(msg, ms));
+const incognitoBrowser = require('./src/browser/incognito.js').register({ app, ipcMain, WebContentsView, session, Menu, clipboard }, () => win);
 
 // 窗口大小和位置：记住上次退出时的样子（屏幕换了、位置跑到屏幕外就只保留大小）
 function savedBounds() {
@@ -44,6 +100,60 @@ function rememberBounds(w) {
   w.on('move', later);
   w.on('close', () => { clearTimeout(t); save(); });
 }
+// 为左侧固定侧边栏预留同屏并排空间，确保侧边栏与白板主界面同步同屏、互不遮挡
+const SIDEBAR_EDGE = 6;
+const SIDEBAR_GAP = 8;
+let connectedSidebarWidth = 0;
+let adjustingMainForSidebar = false;
+
+function reserveLeftSpaceForSidebar(rawWidth, { force = false } = {}) {
+  const w = win;
+  const num = Number(rawWidth);
+  if (Number.isFinite(num) && num <= 0) {
+    connectedSidebarWidth = 0;
+    return false;
+  }
+  const sw = Math.max(240, Math.min(720, Math.round(num || 0)));
+  if (sw > 0) connectedSidebarWidth = sw;
+  const sidebarW = connectedSidebarWidth;
+  if (!sidebarW || !w || w.isDestroyed() || w.isFullScreen() || w.isMinimized()) return false;
+  const { screen } = require('electron');
+  const b = w.getBounds();
+  const wa = screen.getDisplayMatching(b).workArea;
+  const minMainX = wa.x + SIDEBAR_EDGE + sidebarW + SIDEBAR_GAP;
+  const maxRight = wa.x + wa.width - SIDEBAR_EDGE;
+  const availW = maxRight - minMainX;
+  const neededX = availW >= 640
+    ? minMainX
+    : Math.max(wa.x + SIDEBAR_EDGE, maxRight - Math.min(b.width, Math.max(640, wa.width - SIDEBAR_EDGE * 2)));
+  if (!force && b.x >= neededX && b.x + b.width <= maxRight + 2) return false;
+  let nextX = Math.max(b.x, neededX);
+  let nextW = b.width;
+  let nextH = b.height;
+  let nextY = b.y;
+  if (nextX + nextW > maxRight) {
+    nextW = Math.max(640, Math.min(nextW, maxRight - nextX));
+    if (nextX + nextW > maxRight) {
+      nextX = Math.max(wa.x + SIDEBAR_EDGE, maxRight - nextW);
+    }
+  }
+  if (readCfg().winRatio && nextW !== b.width) {
+    nextH = Math.max(400, Math.min(wa.height - SIDEBAR_EDGE * 2, Math.round(nextW / IPAD_RATIO)));
+    if (nextY + nextH > wa.y + wa.height - SIDEBAR_EDGE) {
+      nextY = Math.max(wa.y + SIDEBAR_EDGE, wa.y + wa.height - SIDEBAR_EDGE - nextH);
+    }
+  }
+  if (nextX === b.x && nextY === b.y && nextW === b.width && nextH === b.height) return false;
+  adjustingMainForSidebar = true;
+  try {
+    w.setBounds({ x: Math.round(nextX), y: Math.round(nextY), width: Math.round(nextW), height: Math.round(nextH) }, false);
+  } finally {
+    setTimeout(() => { adjustingMainForSidebar = false; }, 160);
+  }
+  controllerBridge.pushMainBounds(true);
+  return true;
+}
+
 // 录课窗口：按 16:9 设成正好的录制像素（Retina 屏 960×540 就是 1920×1080）
 ipcMain.handle('win:size', (e, pw, ph) => {
   const w = BrowserWindow.fromWebContents(e.sender);
@@ -52,11 +162,14 @@ ipcMain.handle('win:size', (e, pw, ph) => {
   const { screen } = require('electron');
   const d = screen.getDisplayMatching(w.getBounds());
   const sf = d.scaleFactor || 1, wa = d.workArea;
+  const minX = connectedSidebarWidth > 0 ? Math.min(wa.x + wa.width - 640, wa.x + SIDEBAR_EDGE + connectedSidebarWidth + SIDEBAR_GAP) : wa.x;
+  const maxW = Math.max(640, wa.x + wa.width - SIDEBAR_EDGE - minX);
   const cw = Math.round(pw / sf), ch = Math.round(ph / sf);
-  w.setContentSize(Math.min(cw, wa.width), Math.min(ch, wa.height));
+  w.setContentSize(Math.min(cw, maxW), Math.min(ch, wa.height));
   const b = w.getBounds();
-  w.setPosition(Math.max(wa.x, Math.min(b.x, wa.x + wa.width - b.width)), Math.max(wa.y, Math.min(b.y, wa.y + wa.height - b.height)));
-  return { sf, w: cw, h: ch, fit: cw <= wa.width && ch <= wa.height };
+  w.setPosition(Math.max(minX, Math.min(b.x, wa.x + wa.width - b.width)), Math.max(wa.y, Math.min(b.y, wa.y + wa.height - b.height)));
+  controllerBridge.pushMainBounds(true);
+  return { sf, w: cw, h: ch, fit: cw <= maxW && ch <= wa.height };
 });
 
 // iPad 比例：窗口锁定成 iPad Pro 11 屏幕的长宽比（2388:1668），拉大缩小都保持这个比例，
@@ -68,13 +181,16 @@ function applyRatio(w, on, resize) {
   if (!on || !resize || w.isFullScreen()) return;
   const { screen } = require('electron');
   const wa = screen.getDisplayMatching(w.getBounds()).workArea;
+  const minX = connectedSidebarWidth > 0 ? Math.min(wa.x + wa.width - 640, wa.x + SIDEBAR_EDGE + connectedSidebarWidth + SIDEBAR_GAP) : wa.x;
+  const maxW = Math.max(640, wa.x + wa.width - SIDEBAR_EDGE - minX);
   const [cw] = w.getContentSize();
-  let nw = cw, nh = Math.round(cw / IPAD_RATIO);
+  let nw = Math.min(cw, maxW), nh = Math.round(nw / IPAD_RATIO);
   if (nh > wa.height) { nh = wa.height; nw = Math.round(nh * IPAD_RATIO); }
-  if (nw > wa.width) { nw = wa.width; nh = Math.round(nw / IPAD_RATIO); }
+  if (nw > maxW) { nw = maxW; nh = Math.round(nw / IPAD_RATIO); }
   w.setContentSize(nw, nh);
   const b = w.getBounds();
-  w.setPosition(Math.max(wa.x, Math.min(b.x, wa.x + wa.width - b.width)), Math.max(wa.y, Math.min(b.y, wa.y + wa.height - b.height)));
+  w.setPosition(Math.max(minX, Math.min(b.x, wa.x + wa.width - b.width)), Math.max(wa.y, Math.min(b.y, wa.y + wa.height - b.height)));
+  controllerBridge.pushMainBounds(true);
 }
 ipcMain.handle('win:ratio', (e, on) => {
   const c = readCfg();
@@ -99,7 +215,20 @@ function createWindow() {
   trafficLights(win);
   rememberBounds(win);
   win.on('move', () => controllerBridge.pushMainBounds(false));
+  win.on('moved', () => {
+    if (!adjustingMainForSidebar && connectedSidebarWidth > 0) reserveLeftSpaceForSidebar(connectedSidebarWidth);
+    controllerBridge.pushMainBounds(true);
+  });
   win.on('resize', () => controllerBridge.pushMainBounds(false));
+  win.on('resized', () => {
+    if (!adjustingMainForSidebar && connectedSidebarWidth > 0) reserveLeftSpaceForSidebar(connectedSidebarWidth);
+    controllerBridge.pushMainBounds(true);
+  });
+  win.on('enter-full-screen', () => controllerBridge.pushMainBounds(true));
+  win.on('leave-full-screen', () => {
+    if (connectedSidebarWidth > 0) reserveLeftSpaceForSidebar(connectedSidebarWidth);
+    controllerBridge.pushMainBounds(true);
+  });
   win.on('focus', () => controllerBridge.notifyMainFocus());
   win.on('minimize', () => { controllerBridge.pushMainBounds(true); controllerBridge.notifyMainVisibility(false); });
   win.on('hide', () => controllerBridge.notifyMainVisibility(false));
@@ -107,7 +236,7 @@ function createWindow() {
   win.on('show', () => { controllerBridge.pushMainBounds(true); controllerBridge.notifyMainVisibility(true); controllerBridge.notifyMainFocus(); });
   if (readCfg().winRatio) applyRatio(win, true, false);
   // 页面代码更新了：切回软件窗口时自动刷新（刷新前会存盘），不用手动 ⌘R
-  const srcStamp = () => { try { return ['index.html', 'css/app.css', 'css/tools.css', 'css/player.css', 'css/mindspace.css', 'js/app.js', 'js/core.js', 'js/mindspace.js', 'js/store.js', 'js/float.js', 'js/timer.js', 'js/questions.js', 'js/scenes.js', 'js/pdf.js', 'css/pdf.css', 'js/drawer.js', 'js/player.js'].map((f) => fs.statSync(path.join(SRC, f)).mtimeMs).join(','); } catch (e) { return ''; } };
+  const srcStamp = () => { try { return ['index.html', 'css/app.css', 'css/tools.css', 'css/player.css', 'css/mindspace.css', 'css/browser.css', 'js/app.js', 'js/core.js', 'js/mindspace.js', 'js/browser.js', 'js/store.js', 'js/float.js', 'js/timer.js', 'js/questions.js', 'js/scenes.js', 'js/pdf.js', 'css/pdf.css', 'js/drawer.js', 'js/player.js'].map((f) => fs.statSync(path.join(SRC, f)).mtimeMs).join(','); } catch (e) { return ''; } };
   let loadedStamp = '';
   win.webContents.on('did-finish-load', () => { loadedStamp = srcStamp(); });
   win.on('focus', () => { const now = srcStamp(); if (loadedStamp && now && now !== loadedStamp) { loadedStamp = now; win.webContents.reload(); } });
@@ -141,16 +270,26 @@ function send(action, arg) {
 let KEYMAP = null;
 const DEF_KEYS = {
   pdfLibrary: 'CmdOrCtrl+O', lastTool: 'CmdOrCtrl+0', newNote: 'CmdOrCtrl+N', exportImages: 'CmdOrCtrl+P', exportPDF: 'Shift+CmdOrCtrl+P', lockBlock: 'CmdOrCtrl+L',
-  undo: 'CmdOrCtrl+Z', redo: 'Shift+CmdOrCtrl+Z', zoomIn: 'CmdOrCtrl+=', zoomOut: 'CmdOrCtrl+-', zoomFit: 'Alt+CmdOrCtrl+0', toggleZen: 'CmdOrCtrl+F', toggleCount: 'Shift+CmdOrCtrl+C', toggleSidebar: 'Alt+CmdOrCtrl+S',
-  toggleMindSpace: 'CmdOrCtrl+`', pasteMeetingLink: 'Control+V', exportMindPDF: '',
+  undo: 'CmdOrCtrl+Z', redo: 'Shift+CmdOrCtrl+Z', zoomIn: 'CmdOrCtrl+=', zoomOut: 'CmdOrCtrl+-', zoomFit: 'Alt+CmdOrCtrl+0', toggleCount: 'Shift+CmdOrCtrl+C', toggleSidebar: 'Alt+CmdOrCtrl+S',
+  returnHome: '', toggleExam: 'Shift+CmdOrCtrl+E', toggleMindSpace: '', toggleBrowser: 'Shift+CmdOrCtrl+B', toggleLaser: 'Alt+L', pasteMeetingLink: 'Control+V', exportMindPDF: '',
+  toggleTimer: 'Alt+CmdOrCtrl+T', toggleQuestions: '', timerToggleStart: '', timerReset: '', timerToggleMode: '', timerLap: '', timerCopyLaps: '', timerEdit: '',
+  insertPdfBoard: '', importFonts: '', sendWechat: '',
   relaunch: 'CmdOrCtrl+R', reload: 'Shift+CmdOrCtrl+R', switchXmind: '', toggleRecord: '', openPlayer: '',
 };
 const acc = (id) => { const v = KEYMAP && id in KEYMAP ? KEYMAP[id] : DEF_KEYS[id]; return v || undefined; };
-ipcMain.on('keys:set', (e, map) => { KEYMAP = map || null; try { buildMenu(); } catch (err) { /* 忽略 */ } registerGlobalKeys(); });
+function syncBrowserShortcuts() {
+  if (!incognitoBrowser || typeof incognitoBrowser.setShortcuts !== 'function') return;
+  const ids = ['returnHome', 'toggleExam', 'toggleMindSpace', 'toggleBrowser', 'openPlayer', 'pdfLibrary', 'toggleRecord', 'toggleSidebar'];
+  const map = {};
+  for (const id of ids) map[id] = acc(id) || '';
+  incognitoBrowser.setShortcuts(map);
+}
+ipcMain.on('keys:set', (e, map) => { KEYMAP = map || null; try { buildMenu(); } catch (err) { /* 忽略 */ } registerGlobalKeys(); syncBrowserShortcuts(); });
 
-// 全局快捷键：1) Control+V 随时粘贴/复制最新腾讯会议录制纯链接；2) 可选外部 XMind 切换
+// 全局快捷键：1) Control+V 随时粘贴/复制最新腾讯会议录制纯链接；2) 镭射全局开关；3) 可选外部 XMind 切换
 let swKey = '';
 let linkKey = '';
+let laserKey = '';
 function registerGlobalKeys() {
   const nextSw = acc('switchXmind') || '';
   if (nextSw !== swKey) {
@@ -168,6 +307,18 @@ function registerGlobalKeys() {
       try {
         if (globalShortcut.register(nextLink, () => { meetingLink.pasteOrCopyMeetingLink().catch(() => {}); })) {
           linkKey = nextLink;
+        }
+      } catch (e) { /* 组合不合法或被系统占用 */ }
+    }
+  }
+  const nextLaser = acc('toggleLaser') || '';
+  if (nextLaser !== laserKey) {
+    try { if (laserKey) globalShortcut.unregister(laserKey); } catch (e) { /* 忽略 */ }
+    laserKey = '';
+    if (nextLaser) {
+      try {
+        if (globalShortcut.register(nextLaser, () => { send('toggleLaser'); })) {
+          laserKey = nextLaser;
         }
       } catch (e) { /* 组合不合法或被系统占用 */ }
     }
@@ -194,16 +345,27 @@ function buildMenu() {
   const template = [
     { label: 'NotePro-Next', submenu: [{ role: 'about', label: '关于 NotePro-Next' }, { type: 'separator' }, { role: 'hide', label: '隐藏' }, { role: 'hideOthers', label: '隐藏其他' }, { type: 'separator' }, { role: 'quit', label: '退出 NotePro-Next' }] },
     { label: '文件', submenu: [
+      { label: '新建导图 (.xmind)', click: () => send('newMind') },
+      { label: '导入导图 (.xmind / .md)…', click: () => send('importMind') },
+      { label: '导出导图 Markdown (.md)…', click: () => send('exportMindMd') },
+      { label: '另存为 XMind (.xmind)…', click: () => send('exportMindXmind') },
+      { type: 'separator' },
       { label: '新建笔记', accelerator: acc('newNote'), click: () => send('newNote') },
-      { label: '切换思维导图', accelerator: acc('toggleMindSpace'), click: () => send('toggleMindSpace') },
+      { label: '切换考场场景', accelerator: acc('toggleExam'), click: () => send('toggleExam') },
+      { label: '返回思维导图', accelerator: acc('returnHome'), click: () => send('returnHome') },
+      { label: '切换上课白板', accelerator: acc('toggleMindSpace'), click: () => send('toggleMindSpace') },
+      { label: '浏览器', accelerator: acc('toggleBrowser'), click: () => send('toggleBrowser') },
+      { label: '插入 PDF 到白板内页…', accelerator: acc('insertPdfBoard'), click: () => send('insertPdfBoard') },
       { label: 'PDF 资料库', accelerator: acc('pdfLibrary'), click: () => send('pdfLibrary') },
       { label: '导出图片文件夹', accelerator: acc('exportImages'), click: () => send('exportImages') },
-      { label: '课后分享（PDF + Word + 导图）', accelerator: acc('sendWechat'), click: () => send('sendWechat') },
+      { label: '课后分享（PDF + Word + 导图 + 录音TXT + 视频）', accelerator: acc('sendWechat'), click: () => send('sendWechat') },
       { label: '导出导图竖版 PDF', accelerator: acc('exportMindPDF'), click: () => send('exportMindPDF') },
       { label: '导出（按上次的设置）…', accelerator: acc('exportPDF'), click: () => send('exportPDF') },
       { type: 'separator' },
       { label: '打开独立控制器', click: () => controllerBridge.launchController(true) },
-      { label: '导入字体…', click: () => send('importFonts') },
+      { label: '导入字体…', accelerator: acc('importFonts'), click: () => send('importFonts') },
+      { label: '打开「上课留存」文件夹', click: () => shell.openPath(classArchiveDir()) },
+      { label: '打开导图文件夹', click: () => shell.openPath(mindStore.getMindDir()) },
       { label: '打开笔记文件夹', click: () => shell.openPath(notesDir()) },
     ] },
     { label: '编辑', submenu: [
@@ -216,6 +378,7 @@ function buildMenu() {
     { label: '工具', submenu: [
       ...toolIds.map((id, i) => ({ label: `${toolNames[i]}`, accelerator: acc('tool:' + id), click: () => send('tool', id) })),
       { type: 'separator' },
+      { label: '镭射开关（全局）', accelerator: acc('toggleLaser'), click: () => send('toggleLaser') },
       { label: '选择最后一个工具', accelerator: acc('lastTool'), click: () => send('lastTool') },
     ] },
     { label: '显示', submenu: [
@@ -224,7 +387,6 @@ function buildMenu() {
       { label: '适合宽度', accelerator: acc('zoomFit'), click: () => send('zoomFit') },
       { type: 'separator' },
       { label: '字数统计', accelerator: acc('toggleCount'), click: () => send('toggleCount') },
-      { label: '专注模式（收起工具栏）', accelerator: acc('toggleZen'), click: () => send('toggleZen') },
       { label: '笔记列表', accelerator: acc('toggleSidebar'), click: () => send('toggleSidebar') },
       { type: 'separator' },
       { label: '快捷键设置…', click: () => send('keys') },
@@ -306,6 +468,41 @@ function writeNote(doc) {
   return true;
 }
 ipcMain.handle('notes:save', (e, doc) => writeNote(doc));
+ipcMain.handle('notes:getDir', () => getNotesDirInfo());
+ipcMain.handle('notes:chooseDir', async (e) => {
+  const parent = BrowserWindow.fromWebContents(e.sender) || win;
+  const r = await dialog.showOpenDialog(parent, {
+    title: '选择笔记保存位置',
+    defaultPath: notesDir(),
+    buttonLabel: '保存到这里',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (r.canceled || !r.filePaths.length) return { canceled: true, ...getNotesDirInfo() };
+  const c = readCfg();
+  c.notesDir = r.filePaths[0];
+  writeCfg(c);
+  fileOf = new Map();
+  return { canceled: false, ...getNotesDirInfo() };
+});
+ipcMain.handle('notes:resetDir', () => {
+  const c = readCfg();
+  delete c.notesDir;
+  writeCfg(c);
+  fileOf = new Map();
+  return getNotesDirInfo();
+});
+ipcMain.handle('notes:reveal', async (e, id) => {
+  if (id) {
+    const f = fileOfNote(id);
+    if (f && fs.existsSync(f)) {
+      shell.showItemInFolder(f);
+      return { ok: true, path: f };
+    }
+  }
+  const d = notesDir();
+  const err = await shell.openPath(d);
+  return { ok: !err, path: d, error: err || '' };
+});
 // 重启软件：先优雅关闭伴生控制器，再退出并自动重新打开（主进程和控制器代码改了都会生效）
 ipcMain.on('app:relaunch', () => {
   try { controllerBridge.shutdown(); } catch (err) { /* 忽略 */ }
@@ -313,9 +510,9 @@ ipcMain.on('app:relaunch', () => {
   app.exit(0);
 });
 // 主进程代码是不是旧的：启动后 main.js／preload.js 被更新过，就该整个重启
-const BOOT_MTIME = (() => { try { return ['main.js', 'preload.js', 'share-files.js', 'src/pdf/library.js', 'src/recorder/meeting-link.js', 'src/controller/bridge.js'].map((f) => fs.statSync(path.join(__dirname, f)).mtimeMs).join(','); } catch (e) { return ''; } })();
+const BOOT_MTIME = (() => { try { return ['main.js', 'preload.js', 'share-files.js', 'docx.js', 'src/mind/xmind-codec.js', 'src/mind/store.js', 'src/pdf/library.js', 'src/browser/incognito.js', 'src/lesson/manager.js', 'src/recorder/manager.js', 'src/recorder/doubao-asr.js', 'src/recorder/transcript.js', 'src/recorder/meeting-link.js', 'src/controller/bridge.js'].map((f) => fs.statSync(path.join(__dirname, f)).mtimeMs).join(','); } catch (e) { return ''; } })();
 ipcMain.handle('app:stale', () => {
-  try { return ['main.js', 'preload.js', 'share-files.js', 'src/pdf/library.js', 'src/recorder/meeting-link.js', 'src/controller/bridge.js'].map((f) => fs.statSync(path.join(__dirname, f)).mtimeMs).join(',') !== BOOT_MTIME; } catch (e) { return false; }
+  try { return ['main.js', 'preload.js', 'share-files.js', 'docx.js', 'src/mind/xmind-codec.js', 'src/mind/store.js', 'src/pdf/library.js', 'src/browser/incognito.js', 'src/lesson/manager.js', 'src/recorder/manager.js', 'src/recorder/doubao-asr.js', 'src/recorder/transcript.js', 'src/recorder/meeting-link.js', 'src/controller/bridge.js'].map((f) => fs.statSync(path.join(__dirname, f)).mtimeMs).join(',') !== BOOT_MTIME; } catch (e) { return false; }
 });
 ipcMain.on('notes:saveSync', (e, doc) => { try { writeNote(doc); } catch (err) { /* 忽略 */ } e.returnValue = true; });
 ipcMain.handle('notes:remove', async (e, id) => {
@@ -325,9 +522,11 @@ ipcMain.handle('notes:remove', async (e, id) => {
   return true;
 });
 
-/* 图片素材：存在 文稿/NotePro-Next/assets */
+/* 图片素材：存在 当前笔记目录/assets，读取时兼容兜底默认目录 */
 const assetDir = () => { const d = path.join(notesDir(), 'assets'); fs.mkdirSync(d, { recursive: true }); return d; };
+const defaultAssetDir = () => path.join(defaultNotesDir(), 'assets');
 const assetFile = (ref) => path.join(assetDir(), String(ref).replace(/[^\w-]/g, ''));
+const defaultAssetFile = (ref) => path.join(defaultAssetDir(), String(ref).replace(/[^\w-]/g, ''));
 ipcMain.handle('asset:save', (e, ref, url) => {
   const m = /^data:([^;]+);base64,(.*)$/.exec(url || '');
   if (!m) return false;
@@ -335,15 +534,25 @@ ipcMain.handle('asset:save', (e, ref, url) => {
   return true;
 });
 ipcMain.handle('asset:load', (e, ref) => {
-  const base = assetFile(ref);
-  for (const ext of ['png', 'jpg', 'gif', 'webp', 'bmp', 'tiff']) {
-    const f = base + '.' + ext;
-    if (fs.existsSync(f)) {
-      const mime = ext === 'jpg' ? 'image/jpeg' : 'image/' + ext;
-      return `data:${mime};base64,` + fs.readFileSync(f).toString('base64');
+  const bases = [assetFile(ref), defaultAssetFile(ref)];
+  for (const base of bases) {
+    for (const ext of ['png', 'jpg', 'gif', 'webp', 'bmp', 'tiff']) {
+      const f = base + '.' + ext;
+      if (fs.existsSync(f)) {
+        const mime = ext === 'jpg' ? 'image/jpeg' : 'image/' + ext;
+        return `data:${mime};base64,` + fs.readFileSync(f).toString('base64');
+      }
     }
   }
   return null;
+});
+ipcMain.handle('clip:writeText', (e, text) => {
+  try {
+    clipboard.writeText(String(text || ''));
+    return true;
+  } catch {
+    return false;
+  }
 });
 // 剪贴板里没有纯文字、只有 RTF（WPS、Pages 等复制）时，转成纯文字
 ipcMain.handle('clip:text', async () => {
@@ -358,20 +567,97 @@ ipcMain.handle('clip:text', async () => {
     return (r.stdout || '').replace(/\r\n?/g, '\n').replace(/\uFFFC/g, '');
   } catch (err) { return ''; }
 });
+// 从系统剪贴板读取复制的 PDF 文件路径（支持 Finder 单选/多选 ⌘C 复制 PDF 后在白板 ⌘V 直接插入内页）
+ipcMain.handle('clip:pdfFiles', () => {
+  const out = [];
+  const pushIfPdf = (p) => {
+    try {
+      if (typeof p !== 'string' || !/\.pdf$/i.test(p)) return;
+      if (!fs.existsSync(p) || !fs.statSync(p).isFile()) return;
+      if (!out.includes(p)) out.push(p);
+    } catch { /* 忽略 */ }
+  };
+  try {
+    if (process.platform === 'darwin') {
+      const raw = clipboard.readBuffer('NSFilenamesPboardType');
+      if (raw && raw.length) {
+        const xml = raw.toString('utf8');
+        const re = /<string>([\s\S]*?)<\/string>/g;
+        let m;
+        while ((m = re.exec(xml))) {
+          const decoded = m[1]
+            .replace(/&amp;/g, '&')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&quot;/g, '"')
+            .replace(/&apos;/g, "'");
+          pushIfPdf(decoded);
+        }
+      }
+      if (!out.length) {
+        const urlBuf = clipboard.readBuffer('public.file-url');
+        const urlStr = urlBuf ? urlBuf.toString('utf8').replace(/\0+$/, '').trim() : '';
+        if (urlStr.startsWith('file://')) {
+          try { pushIfPdf(fileURLToPath(urlStr)); } catch { /* 忽略 */ }
+        }
+      }
+    }
+  } catch { /* 忽略 */ }
+  return out;
+});
+// 将外部 PDF 高清渲染并保存进当前白板资产库，供白板按页直接插入
+ipcMain.handle('pdf:insertBoard', async (e, paths) => {
+  const parent = BrowserWindow.fromWebContents(e.sender) || win;
+  let files = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string' && /\.pdf$/i.test(p)) : [];
+  if (!files.length) {
+    const r = await dialog.showOpenDialog(parent, {
+      title: '插入 PDF 到白板内页',
+      buttonLabel: '插入内页',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'PDF 文件', extensions: ['pdf'] }],
+    });
+    if (r.canceled || !r.filePaths.length) return { canceled: true, pages: [], errors: [], truncated: 0 };
+    files = r.filePaths;
+  }
+  const readImageSize = (filePath) => {
+    try {
+      const sz = nativeImage.createFromPath(filePath).getSize();
+      return sz && sz.width > 0 && sz.height > 0 ? sz : null;
+    } catch { return null; }
+  };
+  return pdfLib.renderPdfPagesToAssets(files, assetDir(), { size: 1800, maxPages: 120, readImageSize });
+});
 ipcMain.on('clip:image', (e, url) => { try { clipboard.writeImage(nativeImage.createFromDataURL(url)); } catch (err) { /* 忽略 */ } });
 
 /* 考场场景仓库：视频和图片复制到新版独立数据目录，不改原文件 */
-const sceneDir = () => { const d = path.join(notesDir(), 'scenes'); fs.mkdirSync(d, { recursive: true }); return d; };
+const sceneDir = () => { const d = path.join(defaultNotesDir(), 'scenes'); fs.mkdirSync(d, { recursive: true }); return d; };
 const SCENE_EXT = new Set(['.mp4', '.mov', '.m4v', '.webm', '.png', '.jpg', '.jpeg', '.webp']);
 const sceneType = (f) => ['.png', '.jpg', '.jpeg', '.webp'].includes(path.extname(f).toLowerCase()) ? 'image' : 'video';
 function sceneList() {
   return fs.readdirSync(sceneDir()).filter((f) => SCENE_EXT.has(path.extname(f).toLowerCase())).map((f) => {
     const full = path.join(sceneDir(), f), st = fs.statSync(full);
-    return { id: f, name: path.basename(f, path.extname(f)), type: sceneType(f), url: pathToFileURL(full).href, modified: st.mtimeMs };
-  }).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
+    return {
+      id: f,
+      name: path.basename(f, path.extname(f)),
+      type: sceneType(f),
+      url: pathToFileURL(full).href + '?v=' + Math.round(st.mtimeMs),
+      modified: st.mtimeMs,
+      created: st.birthtimeMs || st.mtimeMs,
+    };
+  }).sort((a, b) => {
+    const ta = a.type === 'video' ? 0 : 1;
+    const tb = b.type === 'video' ? 0 : 1;
+    if (ta !== tb) return ta - tb;
+    const da = Number(a.modified || a.created || 0);
+    const db = Number(b.modified || b.created || 0);
+    if (da !== db) return da - db;
+    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true });
+  });
 }
 function importScenes(paths) {
   const added = [];
+  const baseTs = Date.now();
+  let seq = 0;
   for (const src of Array.isArray(paths) ? paths : []) {
     try {
       if (!src || !fs.statSync(src).isFile()) continue;
@@ -380,7 +666,12 @@ function importScenes(paths) {
       const base = safeName(path.basename(src, path.extname(src)).replace(/:/g, '：'));
       let name = base + ext, i = 2;
       while (fs.existsSync(path.join(sceneDir(), name))) name = `${base}（${i++}）${ext}`;
-      fs.copyFileSync(src, path.join(sceneDir(), name));
+      const dst = path.join(sceneDir(), name);
+      fs.copyFileSync(src, dst);
+      try {
+        const ts = new Date(baseTs + (seq++) * 5);
+        fs.utimesSync(dst, ts, ts);
+      } catch { /* 忽略时间戳微调失败 */ }
       added.push(name);
     } catch (err) { /* 跳过无法读取的文件 */ }
   }
@@ -388,6 +679,10 @@ function importScenes(paths) {
 }
 ipcMain.handle('scenes:list', () => sceneList());
 ipcMain.handle('scenes:import', (e, paths) => importScenes(paths));
+ipcMain.handle('scenes:openDir', async () => {
+  const err = await shell.openPath(sceneDir());
+  return { ok: !err, error: err || '' };
+});
 ipcMain.handle('scenes:remove', async (e, id) => {
   // 只接受场景仓库中的文件名，绝不使用导入时的源路径。
   const item = sceneList().find(scene => scene.id === id);
@@ -418,7 +713,7 @@ ipcMain.handle('scenes:choose', async (e) => {
 
 /* ---------- 我的字体：导入后只在本软件里用，不装进系统 ----------
    存在 文稿/NotePro-Next/fonts，索引 fonts.json：[{id, name, file}] */
-const fontDir = () => { const d = path.join(notesDir(), 'fonts'); fs.mkdirSync(d, { recursive: true }); return d; };
+const fontDir = () => { const d = path.join(defaultNotesDir(), 'fonts'); fs.mkdirSync(d, { recursive: true }); return d; };
 const fontIndexFile = () => path.join(fontDir(), 'fonts.json');
 function readFontIndex() { try { return JSON.parse(fs.readFileSync(fontIndexFile(), 'utf8')); } catch (e) { return []; } }
 function writeFontIndex(list) { fs.writeFileSync(fontIndexFile(), JSON.stringify(list, null, 1)); }
@@ -541,7 +836,7 @@ function readCfg() { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf8'))
 function writeCfg(c) { try { fs.writeFileSync(cfgFile(), JSON.stringify(c)); } catch (e) { /* 忽略 */ } }
 function exportDir() {
   const d = readCfg().exportDir;
-  return d && fs.existsSync(d) ? d : app.getPath('downloads');
+  return d && fs.existsSync(d) ? d : classArchiveDir();
 }
 // 导出：PDF / 图片（每页一张 PNG）/ 可编辑 Word；分享时文件放进剪贴板并交给微信
 const EXT = { pdf: 'pdf', png: 'png', docx: 'docx' };
@@ -590,6 +885,48 @@ function xmindExportStem(now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
   return `XMind ${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 ${pad(now.getHours())}_${pad(now.getMinutes())}_${pad(now.getSeconds())}`;
 }
+function loadDocAssetsForDocx(doc, passedAssets) {
+  const out = {};
+  const imgs = Array.isArray(doc && doc.images) ? doc.images : [];
+  for (const im of imgs) {
+    const ref = im && im.ref;
+    if (!ref || out[ref]) continue;
+    const raw = passedAssets && passedAssets[ref];
+    if (typeof raw === 'string') {
+      const m = /^data:image\/([a-z0-9+.-]+);base64,([\s\S]+)$/i.exec(raw);
+      if (m) {
+        const ext = m[1].toLowerCase().replace('jpeg', 'jpg');
+        if (ext === 'jpg' || ext === 'png' || ext === 'gif') {
+          out[ref] = { buffer: Buffer.from(m[2], 'base64'), ext };
+          continue;
+        }
+        try {
+          const ni = nativeImage.createFromDataURL(raw);
+          if (!ni.isEmpty()) { out[ref] = { buffer: ni.toPNG(), ext: 'png' }; continue; }
+        } catch { /* 忽略 */ }
+      }
+    }
+    let foundAsset = false;
+    for (const base of [assetFile(ref), defaultAssetFile(ref)]) {
+      for (const ext of ['jpg', 'png', 'gif', 'webp', 'bmp', 'tiff']) {
+        const f = base + '.' + ext;
+        if (!fs.existsSync(f)) continue;
+        if (ext === 'jpg' || ext === 'png' || ext === 'gif') {
+          out[ref] = { buffer: fs.readFileSync(f), ext };
+        } else {
+          try {
+            const ni = nativeImage.createFromPath(f);
+            if (!ni.isEmpty()) out[ref] = { buffer: ni.toPNG(), ext: 'png' };
+          } catch { /* 忽略 */ }
+        }
+        foundAsset = true;
+        break;
+      }
+      if (foundAsset) break;
+    }
+  }
+  return out;
+}
 ipcMain.handle('export:pdf', async (e, doc, assets, mode, opts) => {
   opts = Object.assign({ format: 'pdf', ratio: 'a4', wm: { on: false } }, opts || {});
   const sharing = mode === 'wechat';
@@ -603,8 +940,12 @@ ipcMain.handle('export:pdf', async (e, doc, assets, mode, opts) => {
   const boardStem = noteExportStem(now);
   const mindStem = xmindExportStem(now);
   let target;
+  let shareBundleDir = '';
   if (process.env.BJ_EXPORT_PATH) target = process.env.BJ_EXPORT_PATH.replace(/\.\w+$/, '.' + EXT[fmt]);
-  else if (sharing) target = path.join(exportDir(), boardStem + '.pdf');
+  else if (sharing) {
+    shareBundleDir = require('./share-files.js').createShareBundleFolder(classShareRootDir(), now, doc.title);
+    target = path.join(shareBundleDir, boardStem + '.pdf');
+  }
   else if (mindOnly) {
     const r = await dialog.showSaveDialog(parent, {
       title: '导出思维导图 PDF',
@@ -647,7 +988,8 @@ ipcMain.handle('export:pdf', async (e, doc, assets, mode, opts) => {
       files = [target];
     } else if (fmt === 'docx') {
       const { buildDocx } = require('./docx.js');
-      fs.writeFileSync(target, buildDocx(doc, opts.transcript ? [] : readFontIndex(), {transcript:!!opts.transcript}));
+      const docxAssets = loadDocAssetsForDocx(doc, assets);
+      fs.writeFileSync(target, buildDocx(doc, opts.transcript ? [] : readFontIndex(), { transcript: !!opts.transcript, assets: docxAssets }));
       files = [target];
     } else if (fmt === 'pdf') {
       if (sharing) {
@@ -662,10 +1004,16 @@ ipcMain.handle('export:pdf', async (e, doc, assets, mode, opts) => {
       const mindTask = (sharing && opts.includeMind && doc.mindMap && doc.mindMap.root)
         ? renderMindPdfBuffer(doc, opts.mindWm).catch(() => null)
         : Promise.resolve(null);
-      const [pdf, mindPdf] = await Promise.all([noteTask, mindTask]);
+      const [pdf, mindPdf, audioEntries, videoEntries] = await Promise.all([
+        noteTask,
+        mindTask,
+        sharing && doc && doc.id ? recorder.getNoteShareRecordings(doc.id).catch(() => []) : Promise.resolve([]),
+        sharing && doc && doc.id ? recorder.getNoteShareVideos(doc.id).catch(() => []) : Promise.resolve([]),
+      ]);
       if (sharing) {
         const mindTarget = path.join(path.dirname(target), mindStem + '.pdf');
-        files = require('./share-files.js').saveShareFiles(target, pdf, doc, mindPdf, mindTarget);
+        const docxAssets = loadDocAssetsForDocx(doc, assets);
+        files = require('./share-files.js').saveShareFiles(target, pdf, doc, mindPdf, mindTarget, audioEntries, docxAssets, videoEntries);
       } else {
         fs.writeFileSync(target, pdf);
         files = [target];
@@ -697,6 +1045,9 @@ ipcMain.handle('export:pdf', async (e, doc, assets, mode, opts) => {
     } else if (!process.env.BJ_EXPORT_PATH) shell.showItemInFolder(fmt === 'png' ? target : files[0]);
     return { ok: true, path: fmt === 'png' ? target : files[0], files };
   } catch (err) {
+    if (shareBundleDir) {
+      try { if (fs.readdirSync(shareBundleDir).length === 0) fs.rmdirSync(shareBundleDir); } catch { /* 忽略 */ }
+    }
     return { ok: false, msg: '导出失败：' + err.message };
   } finally {
     if (ew && (!ew.isDestroyed || !ew.isDestroyed())) ew.destroy();
@@ -705,10 +1056,12 @@ ipcMain.handle('export:pdf', async (e, doc, assets, mode, opts) => {
 
 app.whenReady().then(async () => {
   renameOldNoteFiles();
+  try { classShareRootDir(); classCacheRootDir(); } catch { /* 忽略 */ }
   buildMenu();
   await controllerBridge.start().catch(() => {});
   createWindow();
   registerGlobalKeys();
+  syncBrowserShortcuts();
   // 打开 NotePro-Next 时自动一起启动伴生独立「NotePro-Next 控制器」
   setTimeout(() => controllerBridge.launchController(false), 350);
   if (pendingOpen.length) {
@@ -716,7 +1069,12 @@ app.whenReady().then(async () => {
       importFontPaths(pendingOpen.splice(0)).then((added) => { if (win) win.webContents.send('fonts:changed', added); });
     });
   }
-  app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
+  app.on('activate', async () => {
+    await controllerBridge.ensureRunning().catch(() => {});
+    if (!BrowserWindow.getAllWindows().length) createWindow();
+    controllerBridge.launchController(false);
+    controllerBridge.pushMainBounds(true);
+  });
 });
 let quittingAfterRecorder = false;
 app.on('before-quit', (e) => {

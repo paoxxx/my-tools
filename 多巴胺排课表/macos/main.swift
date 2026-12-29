@@ -110,7 +110,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        // 保持标准 macOS 应用体验：点红叉关闭窗口后仍保留在程序坞，点图标即可秒开
         return false
     }
 
@@ -161,7 +160,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func setupMainMenu() {
         let mainMenu = NSMenu()
 
-        // 应用菜单
         let appItem = NSMenuItem()
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
@@ -171,7 +169,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         appMenu.addItem(withTitle: "退出多巴胺排课表", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
-        // 排课菜单
         let fileItem = NSMenuItem()
         mainMenu.addItem(fileItem)
         let fileMenu = NSMenu(title: "排课")
@@ -181,7 +178,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         fileMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileItem.submenu = fileMenu
 
-        // 编辑菜单（保证输入框内复制/粘贴/全选正常工作）
         let editItem = NSMenuItem()
         mainMenu.addItem(editItem)
         let editMenu = NSMenu(title: "编辑")
@@ -193,7 +189,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = editMenu
 
-        // 窗口菜单
         let winItem = NSMenuItem()
         mainMenu.addItem(winItem)
         let winMenu = NSMenu(title: "窗口")
@@ -213,7 +208,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     @objc private func menuUndo() {
-        // 若焦点在文本输入框内，走系统撤销；否则触发排课撤销
         webView.evaluateJavaScript("""
         (function(){
           var el = document.activeElement;
@@ -238,6 +232,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if let event = NSApp.currentEvent {
                 window.performDrag(with: event)
             }
+
+        case "hapticTick":
+            let style = payload["style"] as? String ?? "alignment"
+            let pattern: NSHapticFeedbackManager.FeedbackPattern
+            switch style {
+            case "levelChange": pattern = .levelChange
+            case "generic": pattern = .generic
+            default: pattern = .alignment
+            }
+            NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
 
         case "loadData":
             if let content = try? String(contentsOf: dataFileURL, encoding: .utf8) {
@@ -310,6 +314,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                     self?.reply(requestId: requestId, obj: ["ok": false, "canceled": true])
                 }
             }
+
+        case "saveCsv":
+            let filename = payload["filename"] as? String ?? "多巴胺排课账本.csv"
+            let content = payload["content"] as? String ?? ""
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = filename
+            panel.allowedContentTypes = [.commaSeparatedText]
+            panel.beginSheetModal(for: window) { [weak self] resp in
+                if resp == .OK, let dest = panel.url {
+                    do {
+                        let bomContent = "\u{FEFF}" + content
+                        try bomContent.write(to: dest, atomically: true, encoding: .utf8)
+                        self?.reply(requestId: requestId, obj: ["ok": true, "path": dest.path])
+                    } catch {
+                        self?.reply(requestId: requestId, obj: ["ok": false, "error": error.localizedDescription])
+                    }
+                } else {
+                    self?.reply(requestId: requestId, obj: ["ok": false, "canceled": true])
+                }
+            }
+
+        case "copyText":
+            let text = payload["text"] as? String ?? ""
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            let ok = pb.setString(text, forType: .string)
+            reply(requestId: requestId, obj: ["ok": ok])
 
         default:
             reply(requestId: requestId, obj: ["ok": false, "error": "unknown action"])

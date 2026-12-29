@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>NotePro-Next</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' file: data: blob:; media-src 'self' file: blob:; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' file: data: blob: https: http:; media-src 'self' file: blob:; script-src 'self'">
 <link rel="stylesheet" href="vendor/fonts/fonts.css">
 <link rel="stylesheet" href="vendor/icons/tabler-icons.min.css">
 <link rel="stylesheet" href="css/app.css">
@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="css/pdf.css">
 <link rel="stylesheet" href="css/player.css">
 <link rel="stylesheet" href="css/mindspace.css">
+<link rel="stylesheet" href="css/browser.css">
 </head>
 <body>
 <div id="rec-dot" aria-hidden="true"></div>
@@ -19,16 +20,39 @@
 <div id="main">
   <aside id="sidebar">
     <div class="sb-tabs" role="tablist" aria-label="侧边栏分类">
+      <button class="sb-tab" data-sb="minds" role="tab" aria-selected="false"><i class="ti ti-hierarchy-2"></i> 导图</button>
       <button class="sb-tab" data-sb="notes" role="tab" aria-selected="false"><i class="ti ti-notes"></i> 笔记</button>
       <button class="sb-tab on" data-sb="videos" role="tab" aria-selected="true"><i class="ti ti-movie"></i> 视频</button>
     </div>
+    <div id="mindpane" class="sb-pane" hidden>
+      <div class="vid-dir-bar">
+        <span class="vid-dir-name" id="mind-dir-name">minds</span>
+        <button class="vid-dir-btn" id="btn-mind-refresh" title="刷新导图列表"><i class="ti ti-refresh"></i></button>
+        <button class="vid-dir-btn" id="btn-mind-dir" title="更改导图保存位置"><i class="ti ti-folder-cog"></i></button>
+        <button class="vid-dir-btn" id="btn-mind-open" title="在访达中打开"><i class="ti ti-folder-open"></i></button>
+        <button class="vid-dir-btn" id="btn-mind-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
+      </div>
+      <div class="sb-btn-row">
+        <button id="btn-new-mind"><i class="ti ti-plus"></i> 新建导图</button>
+        <button id="btn-import-mind" title="导入 .xmind 或 Markdown (.md)"><i class="ti ti-file-import"></i> 导入</button>
+      </div>
+      <div id="mindlist"></div>
+    </div>
     <div id="notepane" class="sb-pane" hidden>
+      <div class="vid-dir-bar">
+        <span class="vid-dir-name" id="note-dir-name">NotePro-Next</span>
+        <button class="vid-dir-btn" id="btn-note-refresh" title="刷新笔记列表"><i class="ti ti-refresh"></i></button>
+        <button class="vid-dir-btn" id="btn-note-dir" title="更改笔记保存位置"><i class="ti ti-folder-cog"></i></button>
+        <button class="vid-dir-btn" id="btn-note-open" title="在访达中打开"><i class="ti ti-folder-open"></i></button>
+        <button class="vid-dir-btn" id="btn-note-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
+      </div>
       <button id="btn-new"><i class="ti ti-plus"></i> 新建笔记</button>
       <div id="notelist"></div>
     </div>
     <div id="videopane" class="sb-pane">
       <div class="vid-dir-bar">
         <span class="vid-dir-name" id="vid-dir-name">recordings</span>
+        <button class="vid-dir-btn" id="btn-vid-refresh" title="刷新视频列表"><i class="ti ti-refresh"></i></button>
         <button class="vid-dir-btn" id="btn-vid-dir" title="更改视频保存位置"><i class="ti ti-folder-cog"></i></button>
         <button class="vid-dir-btn" id="btn-vid-open" title="在访达中打开"><i class="ti ti-folder-open"></i></button>
         <button class="vid-dir-btn" id="btn-vid-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
@@ -58,7 +82,32 @@
   <div id="ms-marquee" hidden></div>
   <div id="ms-drag-ghost" hidden></div>
 </div>
-<button id="zenbtn" title="展开工具栏（可拖动）"></button>
+<div id="browser-space" hidden aria-label="浏览器">
+  <div class="br-chrome">
+    <div class="br-tabstrip" role="tablist" aria-label="浏览器标签栏">
+      <div id="br-tabs" class="br-tabs"></div>
+      <button type="button" id="br-newtab" class="br-newtab" title="新建标签页（⌘T）" aria-label="新建标签页"><i class="ti ti-plus"></i></button>
+    </div>
+    <div class="br-bar" role="toolbar" aria-label="浏览器导航栏">
+      <div class="br-nav">
+        <button type="button" id="br-back" class="br-btn" title="后退（⌘[）" aria-label="后退" disabled><i class="ti ti-arrow-left"></i></button>
+        <button type="button" id="br-fwd" class="br-btn" title="前进（⌘]）" aria-label="前进" disabled><i class="ti ti-arrow-right"></i></button>
+        <button type="button" id="br-reload" class="br-btn" title="刷新（⌘R）" aria-label="刷新"><i class="ti ti-refresh"></i></button>
+      </div>
+      <div class="br-url-wrap">
+        <i id="br-site-icon" class="ti ti-search br-site-icon" aria-hidden="true"></i>
+        <input id="br-url" type="text" placeholder="搜索或输入网址" autocomplete="off" spellcheck="false" aria-label="搜索或输入网址">
+        <button type="button" id="br-clear" class="br-clear" title="清空" aria-label="清空输入" hidden><i class="ti ti-x"></i></button>
+      </div>
+      <div class="br-right">
+        <button type="button" id="br-xhs" class="br-xhs" title="打开小红书收藏页"><i class="ti ti-bookmark"></i><span>小红书收藏</span></button>
+        <button type="button" id="br-zoom" class="br-zoom" title="还原页面缩放（⌘0）" hidden>100%</button>
+      </div>
+      <div id="br-progress" class="br-progress" aria-hidden="true"></div>
+    </div>
+  </div>
+  <div class="br-stage"></div>
+</div>
 <div id="toast"></div>
 <div id="modal-root"></div>
 <dialog id="pdf" aria-label="PDF 资料库">
@@ -86,7 +135,7 @@
       <button data-pdf="larger" title="放大（+）"><i class="ti ti-plus"></i></button>
       <button data-pdf="wide" title="适合宽度"><i class="ti ti-arrows-horizontal"></i>适宽</button>
     </div>
-    <button data-pdf="close" title="返回笔记"><i class="ti ti-x"></i></button>
+    <button data-pdf="close" title="返回思维导图"><i class="ti ti-x"></i></button>
   </div>
   <main id="pdf-scroll" tabindex="-1">
     <div id="pdf-grid"></div>
@@ -97,8 +146,37 @@
       <button class="pdf-primary" data-pdf="choose"><i class="ti ti-folder-open"></i>选择资料</button>
     </div>
   </main>
+  <form class="pdf-jump-fab" id="pdf-overview-jump" aria-label="快速跳转页码">
+    <i class="ti ti-arrow-forward-up"></i>
+    <input id="pdf-overview-page" inputmode="numeric" autocomplete="off" placeholder="跳至页码" aria-label="输入页码直接打开阅读">
+    <span class="pdf-jump-total">/ <b id="pdf-overview-total">1</b></span>
+    <button type="submit">跳转</button>
+  </form>
   <div id="pdf-reader">
     <div id="pdf-view" tabindex="-1"><div id="pdf-sheet"><img alt="" draggable="false"></div></div>
+    <button type="button" class="pdf-side-nav prev" data-pdf-hud="prev" title="上一页（← 或右滑）" aria-label="上一页"><i class="ti ti-chevron-left"></i></button>
+    <button type="button" class="pdf-side-nav next" data-pdf-hud="next" title="下一页（→ 或左滑）" aria-label="下一页"><i class="ti ti-chevron-right"></i></button>
+    <div id="pdf-badge" role="status" aria-live="polite" hidden></div>
+    <div class="pdf-hud" role="group" aria-label="PDF 阅读器控制栏">
+      <button type="button" data-pdf-hud="grid" title="全部页面（Esc）" aria-label="全部页面"><i class="ti ti-layout-grid"></i></button>
+      <span class="pdf-hud-sep"></span>
+      <button type="button" data-pdf-hud="prev" title="上一页（← 或右滑）" aria-label="上一页"><i class="ti ti-chevron-left"></i></button>
+      <label class="pdf-hud-pager" title="输入页码后回车跳转（快捷键 G）">
+        <input id="pdf-hud-page" aria-label="跳转页码" inputmode="numeric" autocomplete="off">
+        <span class="pdf-hud-slash">/</span>
+        <span id="pdf-hud-total">1</span>
+      </label>
+      <button type="button" class="pdf-hud-go" data-pdf-hud="jump" title="跳转到指定页码">跳转</button>
+      <button type="button" data-pdf-hud="next" title="下一页（→ 或左滑）" aria-label="下一页"><i class="ti ti-chevron-right"></i></button>
+      <div class="pdf-hud-scrub" id="pdf-hud-scrub">
+        <input id="pdf-hud-range" type="range" min="1" max="1" step="1" value="1" aria-label="拖动快速切换页码">
+      </div>
+      <span class="pdf-hud-sep"></span>
+      <button type="button" data-pdf-hud="smaller" title="缩小（−）" aria-label="缩小"><i class="ti ti-minus"></i></button>
+      <button type="button" class="pdf-hud-zoom" data-pdf-hud="fit" title="恢复整页显示（0）">整页</button>
+      <button type="button" data-pdf-hud="larger" title="放大（+）" aria-label="放大"><i class="ti ti-plus"></i></button>
+      <button type="button" class="pdf-hud-wide" data-pdf-hud="wide" title="适合宽度"><i class="ti ti-arrows-horizontal"></i><span>适宽</span></button>
+    </div>
   </div>
   <output id="pdf-status" role="status" hidden></output>
 </dialog>
@@ -116,7 +194,7 @@
       <div class="vp-poster-veil"></div>
       <button type="button" class="vp-big-play" title="播放（空格）" aria-label="播放"><i class="ti ti-player-play"></i></button>
     </div>
-    <button type="button" class="vp-top-close" data-vp="close" title="返回笔记（Esc）" aria-label="返回笔记"><i class="ti ti-x"></i></button>
+    <button type="button" class="vp-top-close" data-vp="close" title="返回思维导图（Esc）" aria-label="返回思维导图"><i class="ti ti-x"></i></button>
     <div class="vp-hud" role="group" aria-label="播放器控制条">
       <div class="vp-row">
         <div class="vp-left">
@@ -133,7 +211,7 @@
             <button type="button" class="vp-rate-btn" data-vp="rate" title="播放倍速">1x</button>
             <div class="vp-rate-menu" hidden></div>
           </div>
-          <button type="button" class="vp-btn" data-vp="close" title="返回笔记（Esc）" aria-label="返回笔记"><i class="ti ti-x"></i></button>
+          <button type="button" class="vp-btn" data-vp="close" title="返回思维导图（Esc）" aria-label="返回思维导图"><i class="ti ti-x"></i></button>
         </div>
       </div>
       <div class="vp-timeline">
@@ -162,6 +240,7 @@
 <script src="js/pdf.js"></script>
 <script src="js/player.js"></script>
 <script src="js/mindspace.js"></script>
+<script src="js/browser.js"></script>
 <script src="js/app.js"></script>
 <script src="js/float.js"></script>
 <script src="js/timer.js"></script>

@@ -11,11 +11,15 @@ import UniformTypeIdentifiers
 
 // MARK: - JSON Output Helper
 
+let jsonQueue = DispatchQueue(label: "com.laobob.notepro-next.recorder.json")
+
 func emitJSON(_ dict: [String: Any]) {
-    if let data = try? JSONSerialization.data(withJSONObject: dict, options: []),
-       let line = String(data: data, encoding: .utf8) {
-        print(line)
-        fflush(stdout)
+    jsonQueue.sync {
+        if let data = try? JSONSerialization.data(withJSONObject: dict, options: []),
+           let line = String(data: data, encoding: .utf8) {
+            print(line)
+            fflush(stdout)
+        }
     }
 }
 
@@ -44,6 +48,13 @@ func isTencentMeetingApp(_ app: SCRunningApplication?) -> Bool {
         || name.contains("wemeet")
 }
 
+func isSelfOrCompanionApp(_ app: SCRunningApplication) -> Bool {
+    let bid = app.bundleIdentifier.lowercased()
+    if app.processID == ProcessInfo.processInfo.processIdentifier { return true }
+    return bid == "com.laobob.notepro-next"
+        || bid == "com.laobob.notepro-next.controller"
+}
+
 func findDisplay(for window: SCWindow, displays: [SCDisplay]) -> SCDisplay? {
     let center = CGPoint(x: window.frame.midX, y: window.frame.midY)
     if let match = displays.first(where: { $0.frame.contains(center) }) {
@@ -66,6 +77,10 @@ func scoreMeetingWindow(_ w: SCWindow, displays: [SCDisplay]) -> WindowCandidate
     guard let app = w.owningApplication, isTencentMeetingApp(app) else { return nil }
     guard w.isOnScreen else { return nil }
 
+    // 严格只匹配腾讯会议投屏悬浮视频小窗（高浮动层 Layer >= 100），
+    // 绝不误录 Layer=0 的待开始会议大厅、登录框或主面板窗口。
+    guard w.windowLayer >= 100 else { return nil }
+
     let rect = w.frame
     let width = rect.width
     let height = rect.height
@@ -77,9 +92,9 @@ func scoreMeetingWindow(_ w: SCWindow, displays: [SCDisplay]) -> WindowCandidate
     let dispArea = max(1, dispW * dispH)
     let areaRatio = (width * height) / dispArea
 
-    // 排除共享屏幕时的全屏绿色边框覆盖层（如 1512x982 Layer=19）
+    // 排除共享屏幕时的全屏覆盖层
     if width >= dispW * 0.85 && height >= dispH * 0.85 { return nil }
-    if areaRatio >= 0.78 && w.windowLayer > 0 { return nil }
+    if areaRatio >= 0.78 { return nil }
 
     let aspect = width / height
     // 排除顶部细长共享工具条（如 719x118 aspect=6.09）和气泡条（208x60）
@@ -87,32 +102,19 @@ func scoreMeetingWindow(_ w: SCWindow, displays: [SCDisplay]) -> WindowCandidate
     // 排除左侧贴边竖长批注栏（如 132x400 aspect=0.33）
     if aspect < 0.45 { return nil }
 
-    // 腾讯会议投屏悬浮视频小窗位于高浮动层（实测 Layer=1001, 282x202）
-    let isFloating = w.windowLayer >= 100
-    var score: Double = 0
+    let isFloating = true
+    var score: Double = 1000
 
-    if isFloating {
-        score += 1000
-    } else if w.windowLayer == 0 {
-        score += 200
-    } else {
-        // 中间层如 Layer=19/20 往往是辅助工具栏或遮罩
-        score += 50
-    }
-
-    // 视频小窗常见比例集中在 0.7 ~ 2.0 之间（单人横屏、单人竖屏、双人小窗）
     let idealAspect: CGFloat = 1.45
     let aspectDiff = abs(aspect - idealAspect)
     score += max(0, 120 - Double(aspectDiff) * 80)
 
-    // 投屏小窗面积一般在屏幕的 2% ~ 35% 之间
     if areaRatio >= 0.015 && areaRatio <= 0.45 {
         score += 150
     } else if areaRatio < 0.015 {
         score += 40
     }
 
-    // 稍微偏向较大更清晰的视频窗，但不压过浮动层优先级
     score += min(80, Double(width * height) / 4000.0)
 
     return WindowCandidate(window: w, app: app, score: score, isFloating: isFloating)
@@ -154,9 +156,7 @@ struct CropInsets {
     let right: CGFloat
 }
 
-/// 针对腾讯会议投屏悬浮视频小窗，自动识别顶部「正在讲话:」黑栏（含悬停双栏态）与四边细黑框
 func detectFloatingVideoCrop(for window: SCWindow) async -> CropInsets {
-    // 实测基准：282x202 悬浮小窗的顶部「正在讲话:」栏为 40pt，底框 5pt，左右框各 2pt，余下 278x157 恰好为 16:9 纯净视频
     let defaultTop: CGFloat = 40
     let defaultBottom: CGFloat = 5
     let defaultSide: CGFloat = 2
@@ -167,7 +167,6 @@ func detectFloatingVideoCrop(for window: SCWindow) async -> CropInsets {
         return CropInsets(top: 0, bottom: 0, left: 0, right: 0)
     }
 
-    // 尝试用 SCScreenshotManager 抓一帧（1x 点分辨率）自动确认单栏 (~40pt) 或悬停双栏 (~68-72pt)
     if #available(macOS 14.0, *) {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let cfg = SCStreamConfiguration()
@@ -186,7 +185,6 @@ func detectFloatingVideoCrop(for window: SCWindow) async -> CropInsets {
             let bpp = cg.bitsPerPixel / 8
             let bpr = cg.bytesPerRow
             if imgW >= 150 && imgH >= 110 && bpp >= 3 {
-                // 检查某一行是否为腾讯会议顶部深灰/黑栏背景
                 func rowDarkRatio(_ y: Int) -> Double {
                     let x0 = imgW / 6
                     let x1 = imgW - imgW / 6
@@ -206,12 +204,10 @@ func detectFloatingVideoCrop(for window: SCWindow) async -> CropInsets {
                     return total > 0 ? Double(dark) / Double(total) : 0
                 }
 
-                // 顶部扫描范围：28pt ~ min(84pt, 42% 高度)
                 let scaleY = CGFloat(imgH) / hPt
                 let minY = max(0, Int((28 * scaleY).rounded()))
                 let maxY = min(imgH - 40, Int((min(84, hPt * 0.42) * scaleY).rounded()))
 
-                // 从默认 36pt 开始往下找最后一个仍属于深色头栏的行（兼容单栏 ~40pt 和悬停双栏 ~70pt）
                 var detectedTopPx: Int? = nil
                 var sawDarkHeader = false
                 for y in minY..<maxY {
@@ -219,7 +215,6 @@ func detectFloatingVideoCrop(for window: SCWindow) async -> CropInsets {
                     if dr >= 0.80 {
                         sawDarkHeader = true
                     } else if sawDarkHeader && dr < 0.65 {
-                        // 连续确认下面两行也进入视频区，避免被头栏里的白字误触发
                         let next1 = (y + 2 < imgH) ? rowDarkRatio(y + 2) : 0
                         let next2 = (y + 4 < imgH) ? rowDarkRatio(y + 4) : 0
                         if next1 < 0.65 && next2 < 0.65 {
@@ -231,7 +226,6 @@ func detectFloatingVideoCrop(for window: SCWindow) async -> CropInsets {
 
                 if let topPx = detectedTopPx {
                     let topPt = ceil(CGFloat(topPx) / scaleY)
-                    // 只有落在合理单栏/双栏范围 (34..78pt) 内才采纳，否则用实测默认 40pt
                     if topPt >= 34 && topPt <= 78 && (hPt - topPt - defaultBottom) >= 80 {
                         return CropInsets(top: topPt, bottom: defaultBottom, left: defaultSide, right: defaultSide)
                     }
@@ -253,7 +247,6 @@ func saveBlurredPoster(from pixelBuffer: CVPixelBuffer, to path: String) -> Bool
     let extent = ciImage.extent
     guard extent.width > 0 && extent.height > 0 else { return false }
 
-    // 先等比缩放到长边 <= 640，提高模糊速度并保持均匀强模糊效果
     let maxSide: CGFloat = 640
     let scale = min(1.0, maxSide / max(extent.width, extent.height))
     let scaled = scale < 1.0
@@ -281,37 +274,170 @@ func saveBlurredPoster(from pixelBuffer: CVPixelBuffer, to path: String) -> Bool
     return CGImageDestinationFinalize(dest)
 }
 
+// MARK: - 16kHz Mono Int16 PCM Downsampler (for Realtime Streaming ASR)
+
+final class PCMResampler {
+    private let targetFormat: AVAudioFormat
+    private var converter: AVAudioConverter?
+    private var cachedSrcKey: String = ""
+
+    init() {
+        self.targetFormat = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: 16000,
+            channels: 1,
+            interleaved: true
+        )!
+    }
+
+    /// Converts an incoming ScreenCaptureKit audio CMSampleBuffer into 16kHz 16-bit mono PCM Data + RMS level.
+    func convert(_ sampleBuffer: CMSampleBuffer) -> (Data, Double)? {
+        guard let fmtDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
+              let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(fmtDesc) else {
+            return nil
+        }
+        let numFrames = CMSampleBufferGetNumSamples(sampleBuffer)
+        guard numFrames > 0 else { return nil }
+
+        let asbd = asbdPtr.pointee
+        let channels = max(1, Int(asbd.mChannelsPerFrame))
+        let isNonInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+        let maxBuffers = isNonInterleaved ? channels : 1
+
+        var blockBuffer: CMBlockBuffer?
+        let ablPtr = AudioBufferList.allocate(maximumBuffers: maxBuffers)
+        defer { free(ablPtr.unsafeMutablePointer) }
+
+        let status = CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+            sampleBuffer,
+            bufferListSizeNeededOut: nil,
+            bufferListOut: ablPtr.unsafeMutablePointer,
+            bufferListSize: AudioBufferList.sizeInBytes(maximumBuffers: maxBuffers),
+            blockBufferAllocator: nil,
+            blockBufferMemoryAllocator: nil,
+            flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
+            blockBufferOut: &blockBuffer
+        )
+        guard status == noErr else { return nil }
+
+        var localAsbd = asbd
+        guard let srcFormat = AVAudioFormat(streamDescription: &localAsbd) else { return nil }
+
+        let srcKey = "\(localAsbd.mSampleRate)-\(localAsbd.mChannelsPerFrame)-\(localAsbd.mFormatFlags)-\(localAsbd.mBitsPerChannel)"
+        if converter == nil || cachedSrcKey != srcKey {
+            converter = AVAudioConverter(from: srcFormat, to: targetFormat)
+            cachedSrcKey = srcKey
+        }
+        guard let converter = converter else { return nil }
+
+        guard let srcBuffer = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: AVAudioFrameCount(numFrames)) else {
+            return nil
+        }
+        srcBuffer.frameLength = AVAudioFrameCount(numFrames)
+        let dstAbl = UnsafeMutableAudioBufferListPointer(srcBuffer.mutableAudioBufferList)
+        let copyCount = min(dstAbl.count, ablPtr.count)
+        for i in 0..<copyCount {
+            guard let srcData = ablPtr[i].mData, let dstData = dstAbl[i].mData else { continue }
+            let byteCount = min(Int(ablPtr[i].mDataByteSize), Int(dstAbl[i].mDataByteSize))
+            memcpy(dstData, srcData, byteCount)
+            dstAbl[i].mDataByteSize = UInt32(byteCount)
+        }
+
+        let ratio = targetFormat.sampleRate / max(1.0, srcFormat.sampleRate)
+        let outCap = max(64, AVAudioFrameCount(ceil(Double(numFrames) * ratio)) + 32)
+        guard let outBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outCap) else {
+            return nil
+        }
+
+        var provided = false
+        var convError: NSError?
+        let convStatus = converter.convert(to: outBuffer, error: &convError) { _, outStatus in
+            if provided {
+                outStatus.pointee = .noDataNow
+                return nil
+            }
+            provided = true
+            outStatus.pointee = .haveData
+            return srcBuffer
+        }
+        guard convError == nil, convStatus != .error, outBuffer.frameLength > 0,
+              let int16Ptr = outBuffer.int16ChannelData?[0] else {
+            return nil
+        }
+
+        let count = Int(outBuffer.frameLength)
+        var sumSq: Double = 0
+        for i in 0..<count {
+            let v = Double(int16Ptr[i]) / 32768.0
+            sumSq += v * v
+        }
+        let rms = sqrt(sumSq / Double(max(1, count)))
+        let byteLen = count * MemoryLayout<Int16>.size
+        let data = Data(bytes: int16Ptr, count: byteLen)
+        return (data, rms)
+    }
+}
+
 // MARK: - Recorder Engine
 
+struct RecorderOptions {
+    let videoOutputURL: URL?
+    let audioOutputURL: URL?
+    let posterPath: String
+    let audioOnly: Bool
+    let audioSource: String // "system" | "meeting"
+    let pcmFd: Int32?
+    let emitLevel: Bool
+}
+
 final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    private let outputURL: URL
-    private let posterPath: String
+    private let opts: RecorderOptions
     private let writerQueue = DispatchQueue(label: "com.laobob.notepro-next.recorder.writer")
 
     private var videoStream: SCStream?
     private var audioStream: SCStream?
-    private var assetWriter: AVAssetWriter?
-    private var videoInput: AVAssetWriterInput?
-    private var audioInput: AVAssetWriterInput?
 
+    // 视频+音频合并封装器（仅 hasVideo == true 时启用）
+    private var videoWriter: AVAssetWriter?
+    private var videoInput: AVAssetWriterInput?
+    private var videoAudioInput: AVAssetWriterInput?
+
+    // 独立纯音频封装器（始终启用，用于无损落盘并转 MP3，确保与视频 0.000s 精确对齐）
+    private var audioWriter: AVAssetWriter?
+    private var standaloneAudioInput: AVAssetWriterInput?
+
+    private var pcmHandle: FileHandle?
+    private var pcmClosed = false
+    private let resampler = PCMResampler()
+
+    private var hasVideo = false
+    private var effectiveAudioSource = "system"
     private var encWidth: Int = 640
     private var encHeight: Int = 480
     private var targetWindowID: CGWindowID = 0
 
+    private var captureStartedAt = Date()
     private var sessionStarted = false
+    private var videoSessionStarted = false
+    private var audioSessionStarted = false
     private var firstPTS: CMTime = .invalid
+    private var firstAudioPTS: CMTime = .invalid
     private var lastVideoPTS: CMTime = .invalid
     private var lastAudioPTS: CMTime = .invalid
     private var videoFramesWritten = 0
+    private var audioFramesWritten = 0
     private var posterSavedCount = 0
     private var posterWritten = false
+    private var lastLevelEmitAt: TimeInterval = 0
 
     private var isStopping = false
     private var finishedContinuation: CheckedContinuation<Void, Never>?
 
-    init(outputURL: URL, posterPath: String) {
-        self.outputURL = outputURL
-        self.posterPath = posterPath
+    init(options: RecorderOptions) {
+        self.opts = options
+        if let fd = options.pcmFd, fd >= 0 {
+            self.pcmHandle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        }
         super.init()
     }
 
@@ -326,24 +452,139 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             throw err
         }
 
-        let (selected, _) = selectTargetWindow(from: content)
-        guard let candidate = selected else {
-            let hasMeeting = content.applications.contains { isTencentMeetingApp($0) }
-            if !hasMeeting {
-                failAndExit("未检测到运行中的腾讯会议", code: "MEETING_NOT_RUNNING")
-            }
-            failAndExit("未找到腾讯会议对方视频小窗，请确认已展开对方视频小窗", code: "WINDOW_NOT_FOUND")
+        // 1) 若未指定 --audio-only 且给了视频输出路径，则自动尝试匹配腾讯会议视频小窗；找不到时优雅降级为纯系统内录
+        var selectedCandidate: WindowCandidate? = nil
+        if !opts.audioOnly && opts.videoOutputURL != nil {
+            let (selected, _) = selectTargetWindow(from: content)
+            selectedCandidate = selected
         }
 
+        let display: SCDisplay
+        if let cand = selectedCandidate, let matched = findDisplay(for: cand.window, displays: content.displays) {
+            display = matched
+        } else if let firstDisp = content.displays.first {
+            display = firstDisp
+        } else {
+            failAndExit("无法定位可用于系统录音的显示器", code: "DISPLAY_NOT_FOUND")
+        }
+
+        // 2) 初始化视频流与 MP4 封装器（仅当检测到腾讯会议视频小窗时）
+        if let candidate = selectedCandidate, let videoURL = opts.videoOutputURL {
+            do {
+                try await setupVideoCapture(candidate: candidate, videoURL: videoURL)
+                self.hasVideo = true
+            } catch {
+                // 视频采集初始化失败时降级为纯音频采集，保证不丢语音
+                self.hasVideo = false
+                self.videoStream = nil
+                self.videoWriter = nil
+                self.videoInput = nil
+                self.videoAudioInput = nil
+                try? FileManager.default.removeItem(at: videoURL)
+            }
+        }
+
+        // 3) 初始化独立音频封装器（m4a AAC 48kHz 立体声，后续转 MP3 速度快且音质清晰）
+        if let audioURL = opts.audioOutputURL {
+            try? FileManager.default.removeItem(at: audioURL)
+            try FileManager.default.createDirectory(at: audioURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let aWriter = try AVAssetWriter(outputURL: audioURL, fileType: .m4a)
+            let aSettings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatMPEG4AAC,
+                AVSampleRateKey: 48000,
+                AVNumberOfChannelsKey: 2,
+                AVEncoderBitRateKey: 128000
+            ]
+            let aInput = AVAssetWriterInput(mediaType: .audio, outputSettings: aSettings)
+            aInput.expectsMediaDataInRealTime = true
+            guard aWriter.canAdd(aInput) else {
+                failAndExit("无法初始化音频编码器", code: "AUDIO_ENCODER_INIT_FAILED")
+            }
+            aWriter.add(aInput)
+            guard aWriter.startWriting() else {
+                failAndExit("无法开始写入音频文件：\(aWriter.error?.localizedDescription ?? "未知错误")", code: "AUDIO_WRITER_START_FAILED")
+            }
+            self.audioWriter = aWriter
+            self.standaloneAudioInput = aInput
+        }
+
+        // 4) 初始化音频流：默认全系统内录（只录电脑播放的声音，自动排除本软件与伴生控制器）；可选锁定腾讯会议
+        let audioFilter: SCContentFilter
+        if opts.audioSource == "meeting",
+           let meetingApp = selectedCandidate?.app ?? content.applications.first(where: { isTencentMeetingApp($0) }) {
+            audioFilter = SCContentFilter(display: display, including: [meetingApp], exceptingWindows: [])
+            effectiveAudioSource = "meeting"
+        } else {
+            let excluded = content.applications.filter { isSelfOrCompanionApp($0) }
+            audioFilter = SCContentFilter(display: display, excludingApplications: excluded, exceptingWindows: [])
+            effectiveAudioSource = "system"
+        }
+
+        let audioConfig = SCStreamConfiguration()
+        audioConfig.width = 2
+        audioConfig.height = 2
+        audioConfig.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+        audioConfig.showsCursor = false
+        audioConfig.capturesAudio = true
+        audioConfig.excludesCurrentProcessAudio = true
+        audioConfig.sampleRate = 48000
+        audioConfig.channelCount = 2
+
+        let aStream = SCStream(filter: audioFilter, configuration: audioConfig, delegate: self)
+        try aStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: writerQueue)
+        self.audioStream = aStream
+
+        captureStartedAt = Date()
+
+        // 先启动视频流（若有），再启动系统内录音频流
+        if let vStream = self.videoStream {
+            do {
+                try await vStream.startCapture()
+            } catch {
+                // 视频流启动失败时自动退回纯录音模式
+                self.hasVideo = false
+                self.videoStream = nil
+                self.videoWriter?.cancelWriting()
+                self.videoWriter = nil
+                self.videoInput = nil
+                self.videoAudioInput = nil
+                if let vURL = opts.videoOutputURL {
+                    try? FileManager.default.removeItem(at: vURL)
+                }
+            }
+        }
+
+        do {
+            try await aStream.startCapture()
+        } catch {
+            if !self.hasVideo {
+                failAndExit("无法启动系统内录音频采集：\(error.localizedDescription)", code: "AUDIO_CAPTURE_FAILED")
+            }
+            self.audioStream = nil
+        }
+
+        let mode = self.hasVideo ? "video+audio" : "audio-only"
+        var startedPayload: [String: Any] = [
+            "event": "started",
+            "ok": true,
+            "mode": mode,
+            "hasVideo": self.hasVideo,
+            "hasAudio": self.audioStream != nil,
+            "audioSource": effectiveAudioSource
+        ]
+        if self.hasVideo {
+            startedPayload["windowId"] = Int(targetWindowID)
+            startedPayload["width"] = encWidth
+            startedPayload["height"] = encHeight
+            startedPayload["floating"] = selectedCandidate?.isFloating ?? false
+        }
+        emitJSON(startedPayload)
+    }
+
+    private func setupVideoCapture(candidate: WindowCandidate, videoURL: URL) async throws {
         let targetWindow = candidate.window
-        let meetingApp = candidate.app
         targetWindowID = targetWindow.windowID
 
-        guard let display = findDisplay(for: targetWindow, displays: content.displays) else {
-            failAndExit("无法定位腾讯会议视频窗口所在的显示器", code: "DISPLAY_NOT_FOUND")
-        }
-
-        // 若为腾讯会议投屏悬浮小窗，自动裁掉顶部「正在讲话:」黑栏及四边细黑框，只保留纯净视频画面
         let crop = candidate.isFloating
             ? await detectFloatingVideoCrop(for: targetWindow)
             : CropInsets(top: 0, bottom: 0, left: 0, right: 0)
@@ -351,7 +592,6 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         let cropH = max(80, targetWindow.frame.height - crop.top - crop.bottom)
         let sourceRect = CGRect(x: crop.left, y: crop.top, width: cropW, height: cropH)
 
-        // 计算清晰且紧凑的偶数分辨率（保留 Retina 2x 锐度，长边上限 1280）
         let scale: CGFloat = 2.0
         var w = cropW * scale
         var h = cropH * scale
@@ -365,14 +605,12 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         encWidth = max(320, (Int(w.rounded()) / 2) * 2)
         encHeight = max(180, (Int(h.rounded()) / 2) * 2)
 
-        // 清理已存在的目标文件
-        try? FileManager.default.removeItem(at: outputURL)
-        try FileManager.default.createDirectory(at: outputURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: videoURL)
+        try FileManager.default.createDirectory(at: videoURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
-        let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mp4)
+        let writer = try AVAssetWriter(outputURL: videoURL, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true
 
-        // 动态清晰紧凑码率（兼顾清亮画质与小体积）
         let pixels = Double(encWidth * encHeight)
         let targetBitrate = Int(min(1_400_000, max(500_000, pixels * 2.2)))
 
@@ -397,7 +635,7 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         let vInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
         vInput.expectsMediaDataInRealTime = true
         guard writer.canAdd(vInput) else {
-            failAndExit("无法初始化视频编码器", code: "ENCODER_INIT_FAILED")
+            throw NSError(domain: "Recorder", code: -1, userInfo: [NSLocalizedDescriptionKey: "无法初始化视频编码器"])
         }
         writer.add(vInput)
 
@@ -414,14 +652,9 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         }
 
         guard writer.startWriting() else {
-            failAndExit("无法开始写入视频文件：\(writer.error?.localizedDescription ?? "未知错误")", code: "WRITER_START_FAILED")
+            throw NSError(domain: "Recorder", code: -2, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "无法写入视频"])
         }
 
-        self.assetWriter = writer
-        self.videoInput = vInput
-        self.audioInput = aInput
-
-        // 1) 视频流：窗口级独立采集（无视任何窗口遮挡）并按 sourceRect 裁掉顶部黑栏与边框
         let videoFilter = SCContentFilter(desktopIndependentWindow: targetWindow)
         let videoConfig = SCStreamConfiguration()
         videoConfig.sourceRect = sourceRect
@@ -441,40 +674,11 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
 
         let vStream = SCStream(filter: videoFilter, configuration: videoConfig, delegate: self)
         try vStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: writerQueue)
+
+        self.videoWriter = writer
+        self.videoInput = vInput
+        self.videoAudioInput = aInput
         self.videoStream = vStream
-
-        // 2) 音频流：严格只采集腾讯会议应用的声音（排除老师麦克风及其他应用提示音）
-        let audioFilter = SCContentFilter(display: display, including: [meetingApp], exceptingWindows: [])
-        let audioConfig = SCStreamConfiguration()
-        audioConfig.width = 2
-        audioConfig.height = 2
-        audioConfig.minimumFrameInterval = CMTime(value: 1, timescale: 1)
-        audioConfig.showsCursor = false
-        audioConfig.capturesAudio = true
-        audioConfig.excludesCurrentProcessAudio = true
-        audioConfig.sampleRate = 48000
-        audioConfig.channelCount = 2
-
-        let aStream = SCStream(filter: audioFilter, configuration: audioConfig, delegate: self)
-        try aStream.addStreamOutput(self, type: .audio, sampleHandlerQueue: writerQueue)
-        self.audioStream = aStream
-
-        try await vStream.startCapture()
-        do {
-            try await aStream.startCapture()
-        } catch {
-            // 音频流启动失败不阻断视频采集，记录但不中断
-            self.audioStream = nil
-        }
-
-        emitJSON([
-            "event": "started",
-            "ok": true,
-            "windowId": Int(targetWindowID),
-            "width": encWidth,
-            "height": encHeight,
-            "floating": candidate.isFloating
-        ])
     }
 
     func waitUntilStopped() async {
@@ -499,6 +703,96 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
         }
     }
 
+    private func closePCMIfNeeded() {
+        if !pcmClosed, let h = pcmHandle {
+            pcmClosed = true
+            try? h.close()
+        }
+    }
+
+    private func finishVideoWriter() async -> (ok: Bool, duration: Double, size: Int64, error: String?) {
+        guard let videoURL = self.opts.videoOutputURL else {
+            return (false, 0, 0, nil)
+        }
+        return await withCheckedContinuation { cont in
+            writerQueue.async {
+                guard let writer = self.videoWriter else {
+                    cont.resume(returning: (false, 0, 0, nil))
+                    return
+                }
+                if !self.videoSessionStarted || self.videoFramesWritten == 0 {
+                    writer.cancelWriting()
+                    try? FileManager.default.removeItem(at: videoURL)
+                    cont.resume(returning: (false, 0, 0, "未采集到视频画面"))
+                    return
+                }
+                let endPTS = self.maxValidPTS()
+                if endPTS.isValid && self.firstPTS.isValid && endPTS > self.firstPTS {
+                    writer.endSession(atSourceTime: endPTS)
+                }
+                self.videoInput?.markAsFinished()
+                self.videoAudioInput?.markAsFinished()
+                writer.finishWriting {
+                    let duration: Double
+                    if self.firstPTS.isValid && endPTS.isValid && endPTS > self.firstPTS {
+                        duration = CMTimeGetSeconds(CMTimeSubtract(endPTS, self.firstPTS))
+                    } else {
+                        duration = 0
+                    }
+                    if writer.status == .completed {
+                        let attrs = try? FileManager.default.attributesOfItem(atPath: videoURL.path)
+                        let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+                        cont.resume(returning: (true, (duration * 10).rounded() / 10, fileSize, nil))
+                    } else {
+                        try? FileManager.default.removeItem(at: videoURL)
+                        cont.resume(returning: (false, 0, 0, writer.error?.localizedDescription ?? "视频封装失败"))
+                    }
+                }
+            }
+        }
+    }
+
+    private func finishAudioWriter() async -> (ok: Bool, duration: Double, size: Int64, error: String?) {
+        guard let audioURL = self.opts.audioOutputURL else {
+            return (false, 0, 0, nil)
+        }
+        return await withCheckedContinuation { cont in
+            writerQueue.async {
+                guard let writer = self.audioWriter else {
+                    cont.resume(returning: (false, 0, 0, nil))
+                    return
+                }
+                if !self.audioSessionStarted || self.audioFramesWritten == 0 {
+                    writer.cancelWriting()
+                    try? FileManager.default.removeItem(at: audioURL)
+                    cont.resume(returning: (false, 0, 0, "未采集到系统声音，请确认电脑正在播放音频或已授权系统录音"))
+                    return
+                }
+                let startPTS = self.firstAudioPTS.isValid ? self.firstAudioPTS : self.firstPTS
+                if self.lastAudioPTS.isValid && startPTS.isValid && self.lastAudioPTS > startPTS {
+                    writer.endSession(atSourceTime: self.lastAudioPTS)
+                }
+                self.standaloneAudioInput?.markAsFinished()
+                writer.finishWriting {
+                    let duration: Double
+                    if startPTS.isValid && self.lastAudioPTS.isValid && self.lastAudioPTS > startPTS {
+                        duration = CMTimeGetSeconds(CMTimeSubtract(self.lastAudioPTS, startPTS))
+                    } else {
+                        duration = 0
+                    }
+                    if writer.status == .completed {
+                        let attrs = try? FileManager.default.attributesOfItem(atPath: audioURL.path)
+                        let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+                        cont.resume(returning: (true, (duration * 10).rounded() / 10, fileSize, nil))
+                    } else {
+                        try? FileManager.default.removeItem(at: audioURL)
+                        cont.resume(returning: (false, 0, 0, writer.error?.localizedDescription ?? "音频封装失败"))
+                    }
+                }
+            }
+        }
+    }
+
     private func finishCapture(reason: String) async {
         if let vStream = self.videoStream {
             try? await vStream.stopCapture()
@@ -508,67 +802,38 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             try? await aStream.stopCapture()
             self.audioStream = nil
         }
+        writerQueue.sync {
+            self.closePCMIfNeeded()
+        }
 
-        let summary: [String: Any] = await withCheckedContinuation { cont in
-            writerQueue.async {
-                guard let writer = self.assetWriter else {
-                    cont.resume(returning: ["ok": false, "event": "stopped", "error": "编码器未初始化"])
-                    return
-                }
+        let vRes = await finishVideoWriter()
+        let aRes = await finishAudioWriter()
 
-                if !self.sessionStarted || self.videoFramesWritten == 0 {
-                    writer.cancelWriting()
-                    try? FileManager.default.removeItem(at: self.outputURL)
-                    cont.resume(returning: [
-                        "ok": false,
-                        "event": "stopped",
-                        "code": "NO_FRAMES",
-                        "error": "未采集到视频画面，请确认腾讯会议视频小窗处于开启状态"
-                    ])
-                    return
-                }
-
-                let endPTS = self.maxValidPTS()
-                if endPTS.isValid && self.firstPTS.isValid && endPTS > self.firstPTS {
-                    writer.endSession(atSourceTime: endPTS)
-                }
-
-                self.videoInput?.markAsFinished()
-                self.audioInput?.markAsFinished()
-
-                writer.finishWriting {
-                    let duration: Double
-                    if self.firstPTS.isValid && endPTS.isValid && endPTS > self.firstPTS {
-                        duration = CMTimeGetSeconds(CMTimeSubtract(endPTS, self.firstPTS))
-                    } else {
-                        duration = 0
-                    }
-
-                    if writer.status == .completed {
-                        let attrs = try? FileManager.default.attributesOfItem(atPath: self.outputURL.path)
-                        let fileSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
-                        cont.resume(returning: [
-                            "ok": true,
-                            "event": "stopped",
-                            "reason": reason,
-                            "output": self.outputURL.path,
-                            "poster": self.posterWritten ? self.posterPath : "",
-                            "duration": (duration * 10).rounded() / 10,
-                            "width": self.encWidth,
-                            "height": self.encHeight,
-                            "size": fileSize,
-                            "frames": self.videoFramesWritten
-                        ])
-                    } else {
-                        try? FileManager.default.removeItem(at: self.outputURL)
-                        cont.resume(returning: [
-                            "ok": false,
-                            "event": "stopped",
-                            "error": writer.error?.localizedDescription ?? "视频封装失败"
-                        ])
-                    }
-                }
-            }
+        let overallOk = vRes.ok || aRes.ok
+        let mode = vRes.ok ? "video+audio" : "audio-only"
+        var summary: [String: Any] = [
+            "ok": overallOk,
+            "event": "stopped",
+            "reason": reason,
+            "mode": mode,
+            "hasVideo": vRes.ok,
+            "hasAudio": aRes.ok,
+            "audioSource": effectiveAudioSource,
+            "output": vRes.ok ? (opts.videoOutputURL?.path ?? "") : "",
+            "audioOutput": aRes.ok ? (opts.audioOutputURL?.path ?? "") : "",
+            "poster": (vRes.ok && posterWritten) ? opts.posterPath : "",
+            "duration": vRes.ok ? vRes.duration : aRes.duration,
+            "audioDuration": aRes.duration,
+            "width": vRes.ok ? encWidth : 0,
+            "height": vRes.ok ? encHeight : 0,
+            "size": vRes.size,
+            "audioSize": aRes.size,
+            "frames": videoFramesWritten,
+            "audioFrames": audioFramesWritten
+        ]
+        if !overallOk {
+            summary["code"] = hasVideo ? "NO_FRAMES" : "NO_AUDIO"
+            summary["error"] = vRes.error ?? aRes.error ?? "未采集到有效的视频或音频内容"
         }
 
         emitJSON(summary)
@@ -595,12 +860,12 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard !isStopping, sampleBuffer.isValid else { return }
-        guard let writer = assetWriter, writer.status == .writing else { return }
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         guard pts.isValid else { return }
 
         if type == .screen {
+            guard let writer = videoWriter, writer.status == .writing else { return }
             guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
                   let statusRaw = attachments.first?[.status] as? Int,
                   let status = SCFrameStatus(rawValue: statusRaw),
@@ -609,10 +874,17 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
             }
             guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
-            if !sessionStarted {
+            if !videoSessionStarted {
                 writer.startSession(atSourceTime: pts)
                 firstPTS = pts
+                videoSessionStarted = true
                 sessionStarted = true
+                // 同步以完全相同的 firstPTS 启动独立音频封装器，保证音频/转写与视频 0.000s 精确对齐
+                if let aWriter = audioWriter, aWriter.status == .writing, !audioSessionStarted {
+                    aWriter.startSession(atSourceTime: pts)
+                    firstAudioPTS = pts
+                    audioSessionStarted = true
+                }
             }
 
             if let vInput = videoInput, vInput.isReadyForMoreMediaData {
@@ -620,9 +892,8 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                     if vInput.append(sampleBuffer) {
                         lastVideoPTS = pts
                         videoFramesWritten += 1
-                        // 首帧立刻生成模糊封面；第 3 帧再刷新一次以防首帧刚展开未稳定
-                        if !posterPath.isEmpty && (videoFramesWritten == 1 || videoFramesWritten == 3) && posterSavedCount < 2 {
-                            if saveBlurredPoster(from: pixelBuffer, to: posterPath) {
+                        if !opts.posterPath.isEmpty && (videoFramesWritten == 1 || videoFramesWritten == 3) && posterSavedCount < 2 {
+                            if saveBlurredPoster(from: pixelBuffer, to: opts.posterPath) {
                                 posterWritten = true
                                 posterSavedCount += 1
                             }
@@ -631,12 +902,69 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
                 }
             }
         } else if type == .audio {
-            guard sessionStarted else { return }
-            if pts < firstPTS { return }
-            if let aInput = audioInput, aInput.isReadyForMoreMediaData {
+            // 有视频模式：等待首帧视频（通常 <33ms）确定统一基准时间；若超过 1.5s 仍未出首帧则先启音频保底
+            if hasVideo && !sessionStarted {
+                if Date().timeIntervalSince(captureStartedAt) < 1.5 {
+                    return
+                }
+                firstPTS = pts
+                sessionStarted = true
+            }
+
+            if !sessionStarted {
+                firstPTS = pts
+                sessionStarted = true
+            }
+
+            if firstPTS.isValid && pts < firstPTS { return }
+
+            // 1) 写入独立音频封装器（m4a）
+            if let aWriter = audioWriter, aWriter.status == .writing {
+                if !audioSessionStarted {
+                    let startAt = firstPTS.isValid ? firstPTS : pts
+                    aWriter.startSession(atSourceTime: startAt)
+                    firstAudioPTS = startAt
+                    audioSessionStarted = true
+                }
+                if let saInput = standaloneAudioInput, saInput.isReadyForMoreMediaData {
+                    if !lastAudioPTS.isValid || pts >= lastAudioPTS {
+                        if saInput.append(sampleBuffer) {
+                            audioFramesWritten += 1
+                        }
+                    }
+                }
+            } else {
+                audioFramesWritten += 1
+            }
+
+            // 2) 若有视频封装器且视频会话已开始，同步写入 MP4 音轨
+            if videoSessionStarted, let vWriter = videoWriter, vWriter.status == .writing,
+               let vaInput = videoAudioInput, vaInput.isReadyForMoreMediaData {
                 if !lastAudioPTS.isValid || pts >= lastAudioPTS {
-                    if aInput.append(sampleBuffer) {
-                        lastAudioPTS = pts
+                    _ = vaInput.append(sampleBuffer)
+                }
+            }
+
+            if !lastAudioPTS.isValid || pts >= lastAudioPTS {
+                lastAudioPTS = pts
+            }
+
+            // 3) 若开启实时 PCM 推流或音量监听，实时重采样到 16kHz 16-bit 单声道 PCM
+            if (!pcmClosed && pcmHandle != nil) || opts.emitLevel {
+                if let (pcmData, rms) = resampler.convert(sampleBuffer) {
+                    if !pcmClosed, let h = pcmHandle, !pcmData.isEmpty {
+                        do {
+                            try h.write(contentsOf: pcmData)
+                        } catch {
+                            pcmClosed = true
+                        }
+                    }
+                    if opts.emitLevel {
+                        let now = Date().timeIntervalSinceReferenceDate
+                        if now - lastLevelEmitAt >= 0.14 {
+                            lastLevelEmitAt = now
+                            emitJSON(["event": "level", "rms": (rms * 1000).rounded() / 1000])
+                        }
                     }
                 }
             }
@@ -647,7 +975,19 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         if stream === videoStream {
-            requestStop(reason: "window_closed")
+            if audioStream != nil {
+                // 学生中途关了视频小窗：保留已录画面，继续纯系统内录音频不中断答题
+                self.videoStream = nil
+                emitJSON(["event": "video_ended", "reason": "window_closed"])
+            } else {
+                requestStop(reason: "window_closed")
+            }
+        } else if stream === audioStream {
+            if videoStream == nil {
+                requestStop(reason: "audio_stream_stopped")
+            } else {
+                self.audioStream = nil
+            }
         }
     }
 }
@@ -657,7 +997,6 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchec
 @main
 struct MeetingRecorderCLI {
     static func main() async {
-        // 初始化 CoreGraphics / WindowServer 连接，避免 macOS 15 CLI 调用 ScreenCaptureKit 触发 CGS_REQUIRE_INIT 断言
         _ = CGMainDisplayID()
         await MainActor.run {
             let app = NSApplication.shared
@@ -671,7 +1010,7 @@ struct MeetingRecorderCLI {
         }
 
         guard args.contains("--record") else {
-            failAndExit("用法：meeting-recorder --probe | --record --output <mp4> [--poster <jpg>]", code: "INVALID_ARGS")
+            failAndExit("用法：meeting-recorder --probe | --record [--output <mp4>] [--audio-output <m4a>] [--poster <jpg>] [--audio-only] [--audio-source system|meeting] [--pcm-fd <fd>] [--emit-level]", code: "INVALID_ARGS")
         }
 
         func argValue(_ flag: String) -> String? {
@@ -679,14 +1018,30 @@ struct MeetingRecorderCLI {
             return args[idx + 1]
         }
 
-        guard let outputPath = argValue("--output"), !outputPath.isEmpty else {
-            failAndExit("缺少 --output 参数", code: "INVALID_ARGS")
-        }
+        let outputPath = argValue("--output")
+        let audioOutputPath = argValue("--audio-output")
         let posterPath = argValue("--poster") ?? ""
+        let audioOnly = args.contains("--audio-only")
+        let audioSource = (argValue("--audio-source") ?? "system").lowercased()
+        let pcmFd = argValue("--pcm-fd").flatMap { Int32($0) }
+        let emitLevel = args.contains("--emit-level")
 
-        let recorder = MeetingRecorder(outputURL: URL(fileURLWithPath: outputPath), posterPath: posterPath)
+        if (outputPath == nil || outputPath!.isEmpty) && (audioOutputPath == nil || audioOutputPath!.isEmpty) {
+            failAndExit("至少需要提供 --output 或 --audio-output 参数", code: "INVALID_ARGS")
+        }
 
-        // 捕获 SIGTERM / SIGINT 优雅收尾
+        let options = RecorderOptions(
+            videoOutputURL: (outputPath != nil && !outputPath!.isEmpty) ? URL(fileURLWithPath: outputPath!) : nil,
+            audioOutputURL: (audioOutputPath != nil && !audioOutputPath!.isEmpty) ? URL(fileURLWithPath: audioOutputPath!) : nil,
+            posterPath: posterPath,
+            audioOnly: audioOnly,
+            audioSource: audioSource == "meeting" ? "meeting" : "system",
+            pcmFd: pcmFd,
+            emitLevel: emitLevel
+        )
+
+        let recorder = MeetingRecorder(options: options)
+
         signal(SIGINT, SIG_IGN)
         signal(SIGTERM, SIG_IGN)
         let sigintSrc = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
@@ -696,7 +1051,6 @@ struct MeetingRecorderCLI {
         sigtermSrc.setEventHandler { recorder.requestStop(reason: "sigterm") }
         sigtermSrc.resume()
 
-        // 监听 stdin 的 stop 命令或 EOF
         DispatchQueue.global(qos: .userInitiated).async {
             while let line = readLine() {
                 if line.trimmingCharacters(in: .whitespacesAndNewlines) == "stop" {
@@ -723,6 +1077,8 @@ struct MeetingRecorderCLI {
             var result: [String: Any] = [
                 "ok": true,
                 "meetingRunning": content.applications.contains { isTencentMeetingApp($0) },
+                "displaysCount": content.displays.count,
+                "canRecordAudioOnly": !content.displays.isEmpty,
                 "windows": rawList
             ]
             if let cand = selected {

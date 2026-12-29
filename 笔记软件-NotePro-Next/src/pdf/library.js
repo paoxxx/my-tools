@@ -63,7 +63,7 @@ function worker() {
 }
 
 const isId = id => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id);
-const sizes = [480, 1600, 2560, 4096];
+const sizes = [480, 1600, 2560, 4096, 6144];
 function library(dir, cache, limit = 192 * 1024 * 1024) {
   const render = worker(), inspect = worker();
   const pending = new Map();
@@ -212,13 +212,73 @@ function library(dir, cache, limit = 192 * 1024 * 1024) {
   return {list, add, image, remove, stop, trim};
 }
 
-function register({app, ipcMain, dialog}, getWindow, notesDir) {
+// 快捷渲染外部 PDF 为白板内页资产（直接写进 assets/<ref>.jpg，沿用现有图片/批注/导出链路）
+async function renderPdfPagesToAssets(paths, assetDir, { size = 1800, maxPages = 120, readImageSize } = {}) {
+  const list = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string' && path.isAbsolute(p) && /\.pdf$/i.test(p)) : [];
+  if (!list.length) return { pages: [], errors: [], truncated: 0 };
+  await fsp.mkdir(assetDir, { recursive: true });
+  const w = worker();
+  const pages = [];
+  const errors = [];
+  let truncated = 0;
+  try {
+    for (const file of list) {
+      const name = path.basename(file, path.extname(file));
+      let stat;
+      try { stat = await fsp.stat(file); } catch { errors.push(name + ' · 无法读取文件'); continue; }
+      if (!stat.isFile()) continue;
+      let total = 0;
+      try {
+        const info = await w.run({ source: file });
+        total = Number(info.pages) || 0;
+      } catch (err) {
+        errors.push(name + ' · ' + (err.message || '无法打开 PDF'));
+        continue;
+      }
+      if (!total) { errors.push(name + ' · PDF 没有页面'); continue; }
+      const remain = Math.max(0, maxPages - pages.length);
+      if (!remain) { truncated += total; continue; }
+      const take = Math.min(total, remain);
+      if (total > take) truncated += (total - take);
+      for (let p = 1; p <= take; p++) {
+        const ref = 'pdf-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8) + '-' + p;
+        const out = path.join(assetDir, ref + '.jpg');
+        try {
+          await w.run({ source: file, page: p, size, output: out });
+          const buf = await fsp.readFile(out);
+          const dim = typeof readImageSize === 'function' ? readImageSize(out, buf) : null;
+          pages.push({
+            ref,
+            nw: dim?.width || 1240,
+            nh: dim?.height || 1754,
+            pageNo: p,
+            totalPages: total,
+            fileName: name,
+            dataUrl: 'data:image/jpeg;base64,' + buf.toString('base64'),
+          });
+        } catch (err) {
+          await fsp.rm(out, { force: true }).catch(() => {});
+          errors.push(`${name} 第 ${p} 页 · ${err.message || '渲染失败'}`);
+        }
+      }
+    }
+  } finally {
+    w.stop();
+  }
+  return { pages, errors, truncated };
+}
+
+function register({app, ipcMain, dialog}, getWindow, notesDir, cacheRootDir) {
   let store;
   function handle(name, fn) {
     ipcMain.handle('pdf:' + name, (event, ...args) => {
       const win = getWindow();
       if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw Error('无效窗口');
-      store ||= library(path.join(notesDir(),'pdf-library'), path.join(app.getPath('userData'),'pdf-previews'));
+      const previewDir = typeof cacheRootDir === 'function'
+        ? path.join(cacheRootDir(), 'PDF预览缓存')
+        : path.join(app.getPath('userData'), 'pdf-previews');
+      fs.mkdirSync(previewDir, { recursive: true });
+      store ||= library(path.join(notesDir(),'pdf-library'), previewDir);
       return fn(store, win, ...args);
     });
   }
@@ -242,4 +302,4 @@ function register({app, ipcMain, dialog}, getWindow, notesDir) {
   });
   app.on('before-quit', () => store?.stop());
 }
-module.exports = {library, register};
+module.exports = {library, register, renderPdfPagesToAssets};

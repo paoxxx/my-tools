@@ -8,30 +8,20 @@
   <link rel="stylesheet" href="styles/layout.css" />
   <link rel="stylesheet" href="styles/components.css" />
 </head>
-<body class="card-style-vivid">
+<body class="card-style-vivid" data-theme="dopamine">
   <div id="app" class="app-shell">
-    <!-- 顶部控制栏（左侧预留 macOS 交通灯空间） -->
+    <!-- 极致清爽顶栏：仅留核心日期、金币收入、排新课与「⋯」杂项菜单 -->
     <header class="topbar" data-drag-region>
       <div class="topbar-left">
         <div class="traffic-spacer" aria-hidden="true"></div>
-        <button id="btnToggleSidebar" class="icon-btn" title="展开/隐藏左侧学员与积木栏">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
-            <line x1="9" y1="4" x2="9" y2="20"></line>
-          </svg>
-        </button>
-        <div class="brand-badge">
-          <span class="brand-dot"></span>
-          <span class="brand-title">多巴胺排课表</span>
-        </div>
         <div class="week-nav">
-          <button id="btnPrevWeek" class="nav-pill" title="上一周">↑</button>
+          <button id="btnPrevDay" class="nav-pill" title="向前拨动1天（按住Shift翻整周）">‹</button>
           <button id="btnToday" class="nav-pill nav-today">本周</button>
-          <button id="btnNextWeek" class="nav-pill" title="下一周">↓</button>
+          <button id="btnNextDay" class="nav-pill" title="向后拨动1天（按住Shift翻整周）">›</button>
         </div>
         <div class="week-label-wrap">
           <span id="weekRangeLabel" class="week-range">2026年12月</span>
-          <span id="weekStatPill" class="stat-pill">本周 0 节 · 0h</span>
+          <span id="weekStatPill" class="stat-pill">7天 0 节 · 0h</span>
           <button id="btnLedger" class="coin-stat-pill" title="打开收入记账本（默认¥200/小时）">
             <span class="coin-icon">🪙</span>
             <span id="weekRevenueText">¥0</span>
@@ -40,62 +30,31 @@
       </div>
 
       <div class="topbar-right">
-        <!-- 学员筛选提示 -->
+        <!-- 学员筛选提示（仅筛选时出现） -->
         <div id="filterChip" class="filter-chip hidden">
           <span class="filter-chip-dot"></span>
           <span id="filterChipText">仅看：学员</span>
           <button id="btnClearFilter" class="filter-chip-close" title="清除筛选">×</button>
         </div>
 
-        <!-- 荧光特殊标记管理 -->
-        <button id="btnManageMarks" class="pill-btn pill-fluo" title="编辑和排序荧光色特殊标记">
-          <span>⚡</span>
-          <span>荧光标记</span>
+        <button id="btnQuickAdd" class="pill-btn pill-primary" title="快速排一节新课 (⌘N)">
+          + 排新课
         </button>
 
-        <!-- 日历地图缩放切换按钮（双指捏合也可触发） -->
-        <button id="btnToggleMap" class="pill-btn pill-map" title="双指捏合缩小或点击此处，纵向总览上下多周日历地图">
-          <span>🗺️</span>
-          <span id="mapBtnLabel">多周地图</span>
+        <!-- 三个点杂项菜单按钮 -->
+        <button id="btnMoreMenu" class="more-dots-btn" title="更多设置、皮肤切换与工具">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor">
+            <circle cx="5" cy="12" r="2.1"></circle>
+            <circle cx="12" cy="12" r="2.1"></circle>
+            <circle cx="19" cy="12" r="2.1"></circle>
+          </svg>
         </button>
-
-        <!-- 时间标尺与吸附规格快捷条 -->
-        <div class="ruler-bar" title="时间吸附精度与标尺规格">
-          <span class="ruler-label">吸附</span>
-          <div class="segmented" id="snapSegment">
-            <button data-snap="15">15分</button>
-            <button data-snap="30" class="active">30分</button>
-          </div>
-          <button id="btnRulerSettings" class="pill-btn pill-soft" title="自定义吸附分钟数、刻度间隔和行高">
-            <span>标尺</span>
-            <span id="rulerSummary" class="ruler-summary">30分·96px</span>
-          </button>
-        </div>
-
-        <!-- 快捷动作组 -->
-        <div class="action-group">
-          <button id="btnUndo" class="icon-btn" title="撤销 (⌘Z)" disabled>
-            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 14L4 9l5-5"></path>
-              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>
-            </svg>
-          </button>
-          <button id="btnCopyNextWeek" class="pill-btn pill-cyan" title="将本周所有课程一键复制到下一周">
-            复制到下周
-          </button>
-          <button id="btnExportMenu" class="pill-btn pill-purple" title="导出高清课表图片、记账或备份">
-            导出/工具
-          </button>
-          <button id="btnQuickAdd" class="pill-btn pill-primary" title="快速排一节新课 (⌘N)">
-            + 排新课
-          </button>
-        </div>
       </div>
     </header>
 
     <!-- 主体内容区 -->
     <div class="workspace">
-      <!-- 左侧栏：默认隐藏折叠，按需点击顶栏图标展开查看学员名册/积木 -->
+      <!-- 左侧栏：默认隐藏折叠，可从「⋯」菜单展开查看学员名册/课程积木 -->
       <aside id="sidebar" class="sidebar collapsed">
         <div class="sidebar-tabs">
           <button class="sidebar-tab active" data-tab="students">
@@ -129,74 +88,67 @@
         </div>
       </aside>
 
-      <!-- 右侧全宽主日历区（7列周视图 + 15色时间彩虹 + 备选灰底 + 底部安全留白 + 左右悬浮切周键 + 双指捏合地图） -->
+      <!-- 右侧全宽主日历区：模式1(横向逐天齿轮排课表) <-> 双指捏合 <-> 模式2(Apple风格整月日历) -->
       <main id="calendarArea" class="calendar-area">
-        <!-- ===== 模式 1：单周 7 列精细日程表 ===== -->
+        <!-- ===== 模式 1：横向逐天机械齿轮 7 列排课表 ===== -->
         <div id="weekViewPane" class="week-view-pane">
-          <!-- 横向吸顶日期表头：周一至周日（顶部带当日收入金币） -->
+          <!-- 齿轮滑动时的中央刻度浮标（带机械动效微震） -->
+          <div id="gearStatusPill" class="gear-status-pill hidden"></div>
+
+          <!-- 横向吸顶日期表头（21天齿轮轨道，视口精确显示7天） -->
           <div class="calendar-header">
-            <div class="time-corner" title="08:30–23:30 为15色时间专享彩虹，其余为灰色备选时间">
-              <span class="corner-tz">彩虹时段</span>
+            <div class="time-corner" title="双指左右滑动逐天拨动日期 · 双指捏合缩小看整月日历">
+              <span class="corner-tz">时段</span>
             </div>
-            <div id="dayHeaders" class="day-headers"></div>
+            <div id="dayHeadersViewport" class="day-headers-viewport">
+              <div id="dayHeaders" class="day-headers-track"></div>
+            </div>
           </div>
 
-          <!-- 纵向可滚动时间网格（底部附带多余安全留白区） -->
+          <!-- 纵向时间滚动网格 -->
           <div id="calendarScroll" class="calendar-scroll">
             <div id="calendarCanvas" class="calendar-canvas">
               <div id="timeAxis" class="time-axis"></div>
-              <div id="dayColumns" class="day-columns"></div>
+              <div id="dayColumnsViewport" class="day-columns-viewport">
+                <div id="dayColumns" class="day-columns-track"></div>
+              </div>
               <!-- 实时当前时间线 -->
               <div id="nowIndicator" class="now-indicator hidden">
                 <span class="now-dot"></span>
                 <span class="now-line"></span>
               </div>
             </div>
-            <!-- 底部安全留白区间：确保最晚时段课程也能滚到浮窗上方，绝不遮挡 -->
+            <!-- 底部安全留白区间 -->
             <div class="calendar-safe-spacer">
-              <span>— 底部安全留白区（向上滚动即可避开左下角悬浮排课台） —</span>
+              <span>— 双指左右拨动逐天齿轮切换 · 双指捏合缩小看整月日历 —</span>
             </div>
-          </div>
-
-          <!-- 左、右两侧悬浮「上一周 / 下一周」上下键按钮 -->
-          <div class="float-week-nav float-left" aria-label="左侧切周按钮">
-            <button class="float-nav-btn" data-week-step="-1" title="切换到上一周">
-              <span>↑</span>
-              <small>上周</small>
-            </button>
-            <button class="float-nav-btn" data-week-step="1" title="切换到下一周">
-              <small>下周</small>
-              <span>↓</span>
-            </button>
-          </div>
-
-          <div class="float-week-nav float-right" aria-label="右侧切周按钮">
-            <button class="float-nav-btn" data-week-step="-1" title="切换到上一周">
-              <span>↑</span>
-              <small>上周</small>
-            </button>
-            <button class="float-nav-btn" data-week-step="1" title="切换到下一周">
-              <small>下周</small>
-              <span>↓</span>
-            </button>
           </div>
         </div>
 
-        <!-- ===== 模式 2：双指捏合缩小进入「纵向多周日历地图」 ===== -->
-        <div id="mapViewPane" class="map-view-pane hidden">
-          <div class="map-toolbar">
-            <div class="map-toolbar-left">
-              <span class="map-badge">🗺️ 日历地图 · 纵向总览上下周</span>
-              <span class="map-tip">点击任意一周或双指张开放大，立刻进入该周详细排课</span>
+        <!-- ===== 模式 2：Apple 日历风格「整月视图（周一至周日）」 ===== -->
+        <div id="mapViewPane" class="month-view-pane hidden">
+          <div class="month-topbar">
+            <div class="month-topbar-left">
+              <h2 id="monthHeroTitle" class="month-hero-title">2026年12月</h2>
+              <span id="monthStatPill" class="stat-pill">本月 0 节</span>
+              <span id="monthRevPill" class="coin-stat-pill" style="cursor:default;">🪙 ¥0</span>
+              <span class="month-sub-hint">点击任意日期或双指张开放大返回</span>
             </div>
-            <div class="map-toolbar-right">
-              <button id="btnMapEarlier" class="pill-btn pill-soft">↑ 再看更早2周</button>
-              <button id="btnMapLater" class="pill-btn pill-soft">↓ 再看更晚2周</button>
-              <button id="btnExitMap" class="pill-btn pill-primary">返回单周视图</button>
+            <div class="month-topbar-right">
+              <div class="week-nav">
+                <button id="btnMonthPrev" class="nav-pill" title="上一个月">‹</button>
+                <button id="btnMonthToday" class="nav-pill nav-today">今天</button>
+                <button id="btnMonthNext" class="nav-pill" title="下一个月">›</button>
+              </div>
+              <button id="btnExitMap" class="pill-btn pill-primary">返回排课表</button>
             </div>
           </div>
-          <div id="mapScroll" class="map-scroll">
-            <div id="mapWeeksList" class="map-weeks-list"></div>
+          <div class="month-weekday-bar">
+            <span>周一</span><span>周二</span><span>周三</span><span>周四</span><span>周五</span>
+            <span class="is-wk">周六</span><span class="is-wk">周日</span>
+          </div>
+          <div id="monthScroll" class="month-scroll">
+            <div id="monthGridContainer" class="month-grid-container"></div>
           </div>
         </div>
       </main>
@@ -205,13 +157,9 @@
 
   <!-- 独立浮动左下角：文字排课台 + 上方连带消息/冲突提醒 -->
   <section id="floatingConsole" class="floating-console">
-    <!-- 消息提醒与冲突处理气泡（连带浮在输入框正上方） -->
     <div id="nlpFeedback" class="nlp-feedback floating-fb hidden"></div>
-
-    <!-- 示例速选浮层 -->
     <div id="nlpExamplesPopover" class="examples-popover hidden"></div>
 
-    <!-- 展开态精简排课框 -->
     <div id="floatingConsoleBody" class="floating-console-body">
       <div class="corner-console-head">
         <span class="corner-console-title">✨ 文字排课台</span>
@@ -230,65 +178,101 @@
       </div>
     </div>
 
-    <!-- 收起态极简悬浮胶囊 -->
     <button id="btnExpandConsole" class="floating-console-pill hidden" type="button" title="展开文字排课台">
       <span>✨ 文字排课台</span>
     </button>
   </section>
 
-  <!-- 导出/工具悬浮菜单 -->
-  <div id="exportDropdown" class="dropdown-menu hidden">
-    <button id="actOpenLedger" class="dropdown-item">
-      <span class="dd-icon">🪙</span>
-      <div>
-        <div class="dd-title">打开排课收入记账本</div>
-        <div class="dd-sub">查看日/周/月收入，调整每小时单价</div>
+  <!-- 「⋯」三个点杂项菜单（收纳所有皮肤、标尺、视图、标记、震感与导出备份功能） -->
+  <div id="moreMenuPopover" class="more-popover hidden">
+    <!-- 皮肤配色切换 -->
+    <div class="mp-section">
+      <div class="mp-section-label">🎨 皮肤配色（护眼/多巴胺随时切换）</div>
+      <div id="themePickerGrid" class="theme-picker-grid"></div>
+    </div>
+
+    <div class="mp-divider"></div>
+
+    <!-- 吸附精度与标尺规格 -->
+    <div class="mp-section">
+      <div class="mp-inline-row">
+        <span class="mp-inline-label">⏱️ 吸附精度</span>
+        <div class="segmented" id="snapSegment">
+          <button data-snap="15">15分</button>
+          <button data-snap="30" class="active">30分</button>
+        </div>
+        <button id="btnRulerSettings" class="mp-mini-pill">
+          <span id="rulerSummary">30分·128px</span> ✎
+        </button>
       </div>
-    </button>
-    <button id="actOpenMarks" class="dropdown-item">
-      <span class="dd-icon">⚡</span>
-      <div>
-        <div class="dd-title">管理荧光特殊标记与排序</div>
-        <div class="dd-sub">编辑荧光框颜色、标签名与常用顺序</div>
+    </div>
+
+    <div class="mp-divider"></div>
+
+    <!-- 视图与面板 -->
+    <div class="mp-section">
+      <button id="actToggleMap" class="mp-item">
+        <span class="mp-icon">🗓️</span>
+        <span id="actToggleMapText" class="mp-title">切换整月日历视图（或双指捏合）</span>
+      </button>
+      <button id="actToggleSidebar" class="mp-item">
+        <span class="mp-icon">🎓</span>
+        <span id="actToggleSidebarText" class="mp-title">展开学员名册 / 课程积木栏</span>
+      </button>
+      <button id="actOpenMarks" class="mp-item">
+        <span class="mp-icon">⚡</span>
+        <span class="mp-title">管理荧光特殊标记与排序</span>
+      </button>
+      <button id="actOpenPricing" class="mp-item">
+        <span class="mp-icon">💰</span>
+        <span class="mp-title">计价规则（正式/试听价）</span>
+        <span id="pricingSummaryBadge" class="mp-switch is-on">¥200/h</span>
+      </button>
+      <button id="actOpenLedger" class="mp-item">
+        <span class="mp-icon">📒</span>
+        <span class="mp-title">账本与学员账单（周/月/年统计）</span>
+      </button>
+      <button id="actOpenBills" class="mp-item">
+        <span class="mp-icon">🧾</span>
+        <span class="mp-title">学员对账单（微信一键发账单）</span>
+      </button>
+      <button id="actToggleHaptic" class="mp-item">
+        <span class="mp-icon" id="hapticIcon">⚙️</span>
+        <span class="mp-title">齿轮拨动动效震感</span>
+        <span id="hapticBadge" class="mp-switch is-on">已开启</span>
+      </button>
+      <button id="actToggleWatermark" class="mp-item">
+        <span class="mp-icon">🔢</span>
+        <span class="mp-title">小时数字底纹穿透气泡</span>
+        <span id="watermarkBadge" class="mp-switch is-on">已开启</span>
+      </button>
+    </div>
+
+    <div class="mp-divider"></div>
+
+    <!-- 快捷工具与导出备份 -->
+    <div class="mp-section">
+      <div class="mp-two-col">
+        <button id="actUndo" class="mp-chip-btn" disabled>↩️ 撤销 (⌘Z)</button>
+        <button id="actCopyNextWeek" class="mp-chip-btn">📋 复制到下周</button>
       </div>
-    </button>
-    <button id="actSeedDec27" class="dropdown-item">
-      <span class="dd-icon">🧪</span>
-      <div>
-        <div class="dd-title">填充27日(周日)15h满课样本</div>
-        <div class="dd-sub">08:30–23:30 15色时间彩虹体验</div>
+      <button id="actExportAllPng" class="mp-item">
+        <span class="mp-icon">🖼️</span>
+        <span class="mp-title">导出当前7天高清课表图 (PNG)</span>
+      </button>
+      <button id="actExportStudentPng" class="mp-item">
+        <span class="mp-icon">🎯</span>
+        <span class="mp-title">导出单学员专属课表图</span>
+      </button>
+      <button id="actClearAll" class="mp-item">
+        <span class="mp-icon">🧹</span>
+        <span class="mp-title">清空所有课程与学员</span>
+      </button>
+      <div class="mp-two-col" style="margin-top:4px;">
+        <button id="actExportJson" class="mp-chip-btn">💾 备份 JSON</button>
+        <button id="actImportJson" class="mp-chip-btn">📂 恢复备份</button>
       </div>
-    </button>
-    <div class="dropdown-divider"></div>
-    <button id="actExportAllPng" class="dropdown-item">
-      <span class="dd-icon">🖼️</span>
-      <div>
-        <div class="dd-title">导出本周高清课表图 (PNG)</div>
-        <div class="dd-sub">多巴胺高亮排版，适合直接发微信</div>
-      </div>
-    </button>
-    <button id="actExportStudentPng" class="dropdown-item">
-      <span class="dd-icon">🎯</span>
-      <div>
-        <div class="dd-title">导出单学员专属课表图</div>
-        <div class="dd-sub">只包含所选学员的课程安排</div>
-      </div>
-    </button>
-    <div class="dropdown-divider"></div>
-    <button id="actExportJson" class="dropdown-item">
-      <span class="dd-icon">💾</span>
-      <div>
-        <div class="dd-title">备份全部数据 (JSON)</div>
-        <div class="dd-sub">含课表、学员、荧光标记与收入配置</div>
-      </div>
-    </button>
-    <button id="actImportJson" class="dropdown-item">
-      <span class="dd-icon">📂</span>
-      <div>
-        <div class="dd-title">从备份恢复数据 (JSON)</div>
-        <div class="dd-sub">读取历史备份文件</div>
-      </div>
-    </button>
+    </div>
     <input id="fileImportInput" type="file" accept=".json" class="hidden" />
   </div>
 

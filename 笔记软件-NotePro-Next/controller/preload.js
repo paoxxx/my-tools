@@ -1,19 +1,27 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('ctrlApi', {
   send: (cmd) => ipcRenderer.invoke('ctrl:cmd', cmd),
+  rpc: (method, params) => ipcRenderer.invoke('ctrl:rpc', method, params),
   status: () => ipcRenderer.invoke('ctrl:status'),
   setHeight: (h, opts) => ipcRenderer.invoke('ctrl:setHeight', h, opts),
   getBounds: () => ipcRenderer.invoke('ctrl:getBounds'),
   setBounds: (bounds, opts) => ipcRenderer.invoke('ctrl:setBounds', bounds, opts),
   setPinned: (on) => ipcRenderer.invoke('ctrl:setPinned', on),
+  setDockHeight: (h) => ipcRenderer.invoke('ctrl:setDockHeight', h),
   toggleSidebar: (force) => ipcRenderer.invoke('ctrl:sidebarToggle', force),
   closeSidebar: () => ipcRenderer.invoke('ctrl:sidebarClose'),
+  winClose: () => ipcRenderer.invoke('ctrl:winClose'),
+  winMinimize: () => ipcRenderer.invoke('ctrl:winMinimize'),
   escape: () => ipcRenderer.invoke('ctrl:escape'),
   copyFiles: (paths) => ipcRenderer.invoke('ctrl:copyFiles', paths),
   openMain: () => ipcRenderer.invoke('ctrl:openMain'),
   hide: () => ipcRenderer.send('ctrl:hide'),
+  pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } },
   onState: (cb) => ipcRenderer.on('ctrl:state', (e, state) => cb(state)),
   onConn: (cb) => ipcRenderer.on('ctrl:conn', (e, payload) => cb(payload)),
+  onDockState: (cb) => ipcRenderer.on('ctrl:dockState', (e, payload) => cb(payload)),
   onToast: (cb) => ipcRenderer.on('ctrl:toast', (e, payload) => cb(payload)),
+  onTranscriptLive: (cb) => ipcRenderer.on('ctrl:transcriptLive', (e, payload) => cb(payload)),
+  onVpTime: (cb) => ipcRenderer.on('ctrl:vpTime', (e, payload) => cb(payload)),
 });

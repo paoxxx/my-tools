@@ -9,6 +9,18 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const pref = (k, v) => (window.Store ? window.Store.pref(k, v) : null);
 
+  function boundsConfig(o) {
+    const W = window.innerWidth, H = window.innerHeight;
+    const inset = Number.isFinite(o.edgeInset) ? o.edgeInset : null;
+    const maxW = o.maxFull ? Math.max(o.minW || 90, W - (inset != null ? inset * 2 : 8)) : W * 0.95;
+    const maxH = o.maxFull ? Math.max(o.minH || 44, H - (inset != null ? inset * 2 : 8)) : H * 0.95;
+    const minW = Math.min(o.minW || 120, maxW);
+    const minH = Math.min(o.minH || 60, maxH);
+    const topInset = inset != null ? inset : 40;
+    const bottomInset = inset != null ? inset : (o.contain ? 8 : 40);
+    return { W, H, inset, minW, minH, maxW, maxH, topInset, bottomInset };
+  }
+
   function layout(P) {
     const W = window.innerWidth, H = window.innerHeight, o = P.o;
     if (o.full) {
@@ -18,12 +30,14 @@
       if (o.onResize) o.onResize(P.el, P.w, P.h);
       return;
     }
-    const maxW = W * 0.95;
-    P.w = clamp(P.w, o.minW || 120, maxW);
-    P.h = o.aspect ? P.w * o.aspect : clamp(P.h, o.minH || 60, H * 0.95);
-    P.x = clamp(P.x, o.contain ? 8 : 60 - P.w, o.contain ? W - P.w - 8 : W - 60);
-    const bottomInset = o.contain ? 8 + (o.outsetBottomRatio || 0) * P.w : 40;
-    P.y = clamp(P.y, 40, H - P.h - bottomInset);   // 顶上 34px 是拖动窗口的区域，不要藏进去
+    const bc = boundsConfig(o);
+    P.w = clamp(P.w, bc.minW, bc.maxW);
+    P.h = o.aspect ? P.w * o.aspect : clamp(P.h, bc.minH, bc.maxH);
+    const xLo = bc.inset != null ? bc.inset : (o.contain ? 8 : 60 - P.w);
+    const xHi = bc.inset != null ? Math.max(bc.inset, W - P.w - bc.inset) : (o.contain ? W - P.w - 8 : W - 60);
+    P.x = clamp(P.x, xLo, xHi);
+    const bottomInset = bc.inset != null ? bc.inset : (o.contain ? 8 + (o.outsetBottomRatio || 0) * P.w : 40);
+    P.y = clamp(P.y, bc.topInset, Math.max(bc.topInset, H - P.h - bottomInset));
     const s = P.el.style;
     s.left = P.x + 'px'; s.top = P.y + 'px'; s.width = P.w + 'px'; s.height = P.h + 'px';
     if (o.em) s.fontSize = (P.w / o.em) + 'px';
@@ -51,7 +65,16 @@
     el.appendChild(o.content);
     const grip = document.createElement('div');
     grip.className = 'fgrip';
+    grip.dataset.dir = 'se';
     el.appendChild(grip);
+    if (o.edgeResize && !o.full && !o.aspect) {
+      for (const dir of ['n', 's', 'w', 'e', 'nw', 'ne', 'sw']) {
+        const h = document.createElement('div');
+        h.className = 'fedge fedge-' + dir;
+        h.dataset.dir = dir;
+        el.appendChild(h);
+      }
+    }
     document.body.appendChild(el);
 
     const W = window.innerWidth, H = window.innerHeight;
@@ -73,13 +96,35 @@
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (o.full) return;
       const sx = e.clientX, sy = e.clientY;
-      if (e.target === grip) {
+      const resizeHandle = e.target === grip ? grip : (e.target.closest && e.target.closest('.fedge'));
+      if (resizeHandle) {
         e.preventDefault();
-        const sw = P.w, sh = P.h;
+        const dir = resizeHandle.dataset.dir || 'se';
+        const sw = P.w, sh = P.h, ox = P.x, oy = P.y;
+        const right = ox + sw, bottom = oy + sh;
+        const hasE = dir.includes('e'), hasW = dir.includes('w');
+        const hasS = dir.includes('s'), hasN = dir.includes('n');
         const move = (m) => {
           const dx = m.clientX - sx, dy = m.clientY - sy;
-          if (o.aspect) P.w = sw + Math.max(dx, dy / o.aspect);
-          else { P.w = sw + dx; P.h = sh + dy; }
+          if (o.aspect) {
+            P.w = sw + Math.max(dx, dy / o.aspect);
+          } else {
+            const bc = boundsConfig(o);
+            const minX = bc.inset != null ? bc.inset : (o.contain ? 8 : 60 - bc.maxW);
+            const minY = bc.topInset;
+            if (hasE) P.w = clamp(sw + dx, bc.minW, Math.min(bc.maxW, bc.W - ox - (bc.inset != null ? bc.inset : 0)));
+            else if (hasW) {
+              const nw = clamp(sw - dx, bc.minW, Math.min(bc.maxW, right - minX));
+              P.w = nw;
+              P.x = right - nw;
+            }
+            if (hasS) P.h = clamp(sh + dy, bc.minH, Math.min(bc.maxH, bc.H - oy - (bc.inset != null ? bc.inset : 0)));
+            else if (hasN) {
+              const nh = clamp(sh - dy, bc.minH, Math.min(bc.maxH, bottom - minY));
+              P.h = nh;
+              P.y = bottom - nh;
+            }
+          }
           layout(P);
         };
         const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); save(P); };

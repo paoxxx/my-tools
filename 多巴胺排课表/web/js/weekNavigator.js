@@ -1,150 +1,293 @@
-// 纵向周次导航引擎：
-// 1) 左右悬浮 ↑上周 / ↓下周 按钮
-// 2) 双指捏合缩小/放大 -> 进入/退出「纵向多周日历地图」浏览上下周
-// [已封存] 顶/底大力超限滑动切周（防误触，如需恢复将 ENABLE_OVERSCROLL_WEEK_SWITCH 改为 true）
-import { renderCalendarMap } from './grid.js';
-import { parseDateISO } from './timeUtils.js';
-
-const ENABLE_OVERSCROLL_WEEK_SWITCH = false;
+// 横向逐天「机械齿轮」滚动引擎 + 双指捏合缩放「Apple 风格整月日历」导航控制器
+import {
+  getGearColWidth,
+  applyGearTransform,
+  updateHeaderWeekStats,
+  renderMonthCalendar,
+  updateMonthHeaderStats,
+} from './grid.js';
+import { triggerHapticTick } from './bridge.js';
+import { addDays, getDayRange, formatWeekRange, getMondayOfWeek, parseDateISO } from './timeUtils.js';
 
 export function setupWeekNavigator(store, callbacks) {
   const calendarArea = document.getElementById('calendarArea');
   const weekViewPane = document.getElementById('weekViewPane');
-  const mapViewPane = document.getElementById('mapViewPane');
-  const scrollEl = document.getElementById('calendarScroll');
-  const mapScroll = document.getElementById('mapScroll');
+  const monthViewPane = document.getElementById('mapViewPane');
+  const monthScroll = document.getElementById('monthScroll');
+  const gearStatusPill = document.getElementById('gearStatusPill');
+  const weekRangeLabel = document.getElementById('weekRangeLabel');
+  const actToggleMapText = document.getElementById('actToggleMapText');
 
-  const btnToggleMap = document.getElementById('btnToggleMap');
-  const mapBtnLabel = document.getElementById('mapBtnLabel');
+  let isMonthMode = false;
+  let monthCenterYear = store.ui.weekStart.getFullYear();
+  let monthCenterMonth = store.ui.weekStart.getMonth() + 1;
+  let hoveredMonthDateIso = null;
 
-  let isMapMode = false;
-  let mapWeeksBefore = 2;
-  let mapWeeksAfter = 2;
-  let hoveredMapMonday = null;
-
-  // 带纵向过渡动画切换上下周
-  function switchWeek(delta, landAt = 'keep') {
-    weekViewPane.classList.remove('anim-prev', 'anim-next');
-    void weekViewPane.offsetWidth;
-    weekViewPane.classList.add(delta < 0 ? 'anim-prev' : 'anim-next');
-
-    store.setWeekOffset(delta);
-    if (landAt === 'top') {
-      scrollEl.scrollTop = 0;
-    } else if (landAt === 'bottom') {
-      scrollEl.scrollTop = scrollEl.scrollHeight;
-    }
-    callbacks.onToast(delta < 0 ? '↑ 已切换到上一周' : '↓ 已切换到下一周');
+  // ===== 齿轮动效微震 + 触控板反馈辅助 =====
+  function haptic(style = 'alignment') {
+    if (store.data.settings.hapticEnabled === false) return;
+    triggerHapticTick(style);
+    // 同步触发视觉机械咔哒脉冲，让无物理重按的滑动也有清晰的齿轮卡顿手感
+    gearStatusPill.classList.remove('is-ticking');
+    weekRangeLabel?.classList.remove('is-ticking');
+    void gearStatusPill.offsetWidth;
+    gearStatusPill.classList.add('is-ticking');
+    weekRangeLabel?.classList.add('is-ticking');
   }
 
-  // ===== 1. 左右悬浮按钮 + 顶栏上下键 =====
-  document.querySelectorAll('[data-week-step]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      switchWeek(Number(btn.dataset.weekStep));
+  // ===== 1. 横向逐天「机械齿轮」滑动引擎 =====
+  let gearOffsetPx = 0;       // 正值=向右看未来日期，负值=向左看过去日期
+  let lastTickDay = 0;        // 上一次触发齿轮咔哒声的整数天偏移
+  let axisLock = null;        // 'x' | 'y' | null
+  let axisUnlockTimer = null;
+  let snapTimer = null;
+  let commitTimer = null;
+  let isSnappingCommit = false;
+
+  function showGearPill(dayOffset) {
+    const previewDays = getDayRange(addDays(store.ui.weekStart, dayOffset), 7);
+    gearStatusPill.textContent = `⚙️ ${formatWeekRange(previewDays)}`;
+    gearStatusPill.classList.remove('hidden');
+  }
+
+  function hideGearPill() {
+    gearStatusPill.classList.add('hidden');
+  }
+
+  function resetGearState() {
+    clearTimeout(snapTimer);
+    clearTimeout(commitTimer);
+    gearOffsetPx = 0;
+    lastTickDay = 0;
+    isSnappingCommit = false;
+    hideGearPill();
+    applyGearTransform(0, false);
+  }
+
+  // 按钮点击平滑拨动 N 天（如 ±1 天 或 ±7 天）
+  function stepDaysAnimated(deltaDays) {
+    if (isMonthMode) {
+      exitMonthMode(null);
+    }
+    if (isSnappingCommit) return;
+    const colW = getGearColWidth();
+    const clamped = Math.max(-7, Math.min(7, deltaDays));
+    isSnappingCommit = true;
+    haptic('alignment');
+    applyGearTransform(clamped * colW, true);
+    showGearPill(clamped);
+
+    clearTimeout(commitTimer);
+    commitTimer = setTimeout(() => {
+      isSnappingCommit = false;
+      gearOffsetPx = 0;
+      lastTickDay = 0;
+      hideGearPill();
+      store.shiftDays(clamped);
+    }, 230);
+  }
+
+  function scheduleGearSnap() {
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(() => {
+      const colW = getGearColWidth();
+      const targetDays = Math.round(gearOffsetPx / colW);
+      const targetPx = targetDays * colW;
+      isSnappingCommit = true;
+      applyGearTransform(targetPx, true);
+
+      if (targetDays !== lastTickDay) {
+        lastTickDay = targetDays;
+        haptic('alignment');
+      }
+
+      clearTimeout(commitTimer);
+      commitTimer = setTimeout(() => {
+        isSnappingCommit = false;
+        gearOffsetPx = 0;
+        lastTickDay = 0;
+        hideGearPill();
+        if (targetDays !== 0) {
+          store.shiftDays(targetDays);
+        } else {
+          applyGearTransform(0, false);
+        }
+      }, 225);
+    }, 115);
+  }
+
+  // ===== 2. Apple 风格整月日历视图（双指捏合缩小进入 / 张开放大或点击某天返回） =====
+  function enterMonthMode() {
+    if (isMonthMode) return;
+    resetGearState();
+    isMonthMode = true;
+    hoveredMonthDateIso = null;
+
+    // 以当前 7 天视野的中间一天所在月份为中心月
+    const midDate = addDays(store.ui.weekStart, 3);
+    monthCenterYear = midDate.getFullYear();
+    monthCenterMonth = midDate.getMonth() + 1;
+
+    haptic('levelChange');
+    weekViewPane.classList.add('hidden');
+    monthViewPane.classList.remove('hidden');
+    if (actToggleMapText) actToggleMapText.textContent = '返回单周排课视图';
+
+    refreshMonthView(true);
+  }
+
+  function exitMonthMode(targetDate = null) {
+    if (!isMonthMode) return;
+    isMonthMode = false;
+    haptic('levelChange');
+    monthViewPane.classList.add('hidden');
+    weekViewPane.classList.remove('hidden');
+    weekViewPane.classList.remove('anim-zoom-in');
+    void weekViewPane.offsetWidth;
+    weekViewPane.classList.add('anim-zoom-in');
+    if (actToggleMapText) actToggleMapText.textContent = '切换整月日历视图（或双指捏合）';
+
+    if (targetDate) {
+      // 点击或放大某一天时，对齐到该天所在周的周一（让整周完整呈现在眼前）
+      store.setWeekStart(getMondayOfWeek(targetDate), true);
+    } else {
+      applyGearTransform(0, false);
+    }
+  }
+
+  function refreshMonthView(scrollToCenter = false) {
+    if (!isMonthMode) return;
+    renderMonthCalendar(store, monthCenterYear, monthCenterMonth, (clickedDate) => {
+      exitMonthMode(clickedDate);
+      callbacks.onToast(`📅 已进入 ${clickedDate.getMonth() + 1}月${clickedDate.getDate()}日 所在排课表`, 'success');
     });
+
+    if (scrollToCenter) {
+      requestAnimationFrame(() => {
+        const targetSec = monthScroll.querySelector(
+          `.month-section[data-year="${monthCenterYear}"][data-month="${monthCenterMonth}"]`
+        );
+        if (targetSec) {
+          targetSec.scrollIntoView({ block: 'start', behavior: 'instant' });
+        }
+      });
+    }
+  }
+
+  // 月历滚动时实时联动顶部大标题（如 2026年12月 -> 2027年1月）
+  monthScroll.addEventListener('scroll', () => {
+    if (!isMonthMode) return;
+    const sections = [...monthScroll.querySelectorAll('.month-section')];
+    const topEdge = monthScroll.getBoundingClientRect().top + 90;
+    let activeSec = sections[0];
+    for (const sec of sections) {
+      if (sec.getBoundingClientRect().top <= topEdge) {
+        activeSec = sec;
+      }
+    }
+    if (activeSec) {
+      const y = Number(activeSec.dataset.year);
+      const m = Number(activeSec.dataset.month);
+      updateMonthHeaderStats(store, y, m);
+    }
+  }, { passive: true });
+
+  // 鼠标悬停月历某一天时记住目标，双指张开放大直接定位进去
+  monthScroll.addEventListener('mousemove', (e) => {
+    const cell = e.target.closest('.month-day-cell');
+    if (cell) hoveredMonthDateIso = cell.dataset.date;
   });
 
-  // ===== 2. 双指捏合缩放日历地图 =====
+  // ===== 3. 统一滚轮 & 触控板双指左右齿轮 + 双指捏合事件处理 =====
   let pinchEnergy = 0;
   let pinchResetTimer = null;
   let pinchCooldownUntil = 0;
 
-  function enterMapMode() {
-    if (isMapMode) return;
-    isMapMode = true;
-    mapWeeksBefore = 2;
-    mapWeeksAfter = 2;
-    hoveredMapMonday = null;
-    weekViewPane.classList.add('hidden');
-    mapViewPane.classList.remove('hidden');
-    btnToggleMap.classList.add('is-active');
-    mapBtnLabel.textContent = '返回单周';
-    refreshMap();
-    requestAnimationFrame(() => {
-      const curCard = mapScroll.querySelector('.map-week-card.is-current-week');
-      if (curCard) {
-        curCard.scrollIntoView({ block: 'center', behavior: 'instant' });
-      }
-    });
-  }
-
-  function exitMapMode(targetMondayDate = null) {
-    if (!isMapMode) return;
-    isMapMode = false;
-    mapViewPane.classList.add('hidden');
-    weekViewPane.classList.remove('hidden');
-    btnToggleMap.classList.remove('is-active');
-    mapBtnLabel.textContent = '多周地图';
-    if (targetMondayDate) {
-      store.setWeekStart(targetMondayDate);
-    }
-  }
-
-  function refreshMap() {
-    if (!isMapMode) return;
-    renderCalendarMap(store, mapWeeksBefore, mapWeeksAfter, (mondayDate) => {
-      exitMapMode(mondayDate);
-      callbacks.onToast('已放大进入所选周课表', 'success');
-    });
-  }
-
-  mapScroll.addEventListener('mousemove', (e) => {
-    const card = e.target.closest('.map-week-card');
-    if (card) hoveredMapMonday = card.dataset.weekMonday;
-  });
-
-  function findCenteredMapMonday() {
-    const cards = [...mapScroll.querySelectorAll('.map-week-card')];
-    if (!cards.length) return null;
-    const viewMid = mapScroll.getBoundingClientRect().top + mapScroll.clientHeight / 2;
-    let best = cards[0];
-    let bestDist = Infinity;
-    for (const c of cards) {
-      const r = c.getBoundingClientRect();
-      const mid = r.top + r.height / 2;
-      const d = Math.abs(mid - viewMid);
-      if (d < bestDist) {
-        bestDist = d;
-        best = c;
-      }
-    }
-    return best?.dataset.weekMonday || null;
-  }
-
-  // 监听 wheel 中的 ctrlKey 双指捏合（大力超限滑动逻辑已按要求封存关闭）
   calendarArea.addEventListener('wheel', (e) => {
+    const now = Date.now();
+
+    // A. 双指捏合（ctrlKey + wheel）
     if (e.ctrlKey) {
       e.preventDefault();
-      const now = Date.now();
       if (now < pinchCooldownUntil) return;
 
       pinchEnergy += e.deltaY;
       clearTimeout(pinchResetTimer);
       pinchResetTimer = setTimeout(() => { pinchEnergy = 0; }, 240);
 
-      if (!isMapMode && pinchEnergy > 28) {
+      if (!isMonthMode && pinchEnergy > 26) {
         pinchEnergy = 0;
         pinchCooldownUntil = now + 520;
-        enterMapMode();
-        callbacks.onToast('🗺️ 已缩小至纵向多周日历地图，可上下滚看前后几周', 'pink');
+        enterMonthMode();
+        callbacks.onToast('🗓️ 已缩小至整月日历视图，点任意日期或双指张开放大返回', 'pink');
         return;
       }
-
-      if (isMapMode && pinchEnergy < -28) {
+      if (isMonthMode && pinchEnergy < -26) {
         pinchEnergy = 0;
         pinchCooldownUntil = now + 520;
-        const targetIso = hoveredMapMonday || findCenteredMapMonday();
-        exitMapMode(targetIso ? parseDateISO(targetIso) : null);
-        callbacks.onToast('🔍 已放大回到单周精细排课表', 'success');
+        const target = hoveredMonthDateIso ? parseDateISO(hoveredMonthDateIso) : null;
+        exitMonthMode(target);
+        callbacks.onToast('🔍 已放大回到排课表', 'success');
         return;
+      }
+      return;
+    }
+
+    // 月历模式下只做原生顺滑纵向滚看各月
+    if (isMonthMode) return;
+
+    // B. 单周模式下的智能轴向锁（上下滚时间 vs 左右齿轮拨动天）
+    const absX = Math.abs(e.deltaX);
+    const absY = Math.abs(e.deltaY);
+
+    if (!axisLock) {
+      if (absX > absY * 1.15 && absX >= 1.5) {
+        axisLock = 'x';
+      } else if (absY >= 1.5) {
+        axisLock = 'y';
       }
     }
 
-    // 封存区：ENABLE_OVERSCROLL_WEEK_SWITCH 保持 false，不做超限切周
-    if (!ENABLE_OVERSCROLL_WEEK_SWITCH) return;
+    clearTimeout(axisUnlockTimer);
+    axisUnlockTimer = setTimeout(() => { axisLock = null; }, 140);
+
+    if (axisLock === 'x') {
+      e.preventDefault();
+
+      // 若之前正在收尾回弹，新滑动到来立即打断并无缝接管
+      if (isSnappingCommit) {
+        clearTimeout(commitTimer);
+        isSnappingCommit = false;
+      }
+
+      const colW = getGearColWidth();
+      // 略微柔和阻尼，呈现精密齿轮般的手感（Mac 触控板双指往左滑 deltaX > 0 -> 向未来拨动）
+      gearOffsetPx += e.deltaX * 1.05;
+
+      // 若一次大力长滑超过 4.5 天，无缝重置缓冲基准，支持无限连续拨动
+      if (Math.abs(gearOffsetPx) >= colW * 4.5) {
+        const shift = Math.trunc(gearOffsetPx / colW);
+        gearOffsetPx -= shift * colW;
+        lastTickDay -= shift;
+        store.shiftDays(shift);
+      }
+
+      applyGearTransform(gearOffsetPx, false);
+
+      // 每拨过 1 个完整天刻度：咔哒轻震 + 实时刷新顶栏日期与金币收入
+      const curTickDay = Math.round(gearOffsetPx / colW);
+      if (curTickDay !== lastTickDay) {
+        lastTickDay = curTickDay;
+        haptic('alignment');
+        const preview7 = getDayRange(addDays(store.ui.weekStart, curTickDay), 7);
+        updateHeaderWeekStats(store, preview7);
+      }
+      showGearPill(curTickDay);
+      scheduleGearSnap();
+    }
   }, { passive: false });
 
-  // Safari/WebKit 原生 gesturechange 兼容
+  // Safari/WebKit gesturechange 兼容
   let lastGestureScale = 1;
   calendarArea.addEventListener('gesturestart', (e) => {
     e.preventDefault();
@@ -154,15 +297,15 @@ export function setupWeekNavigator(store, callbacks) {
     e.preventDefault();
     const now = Date.now();
     if (now < pinchCooldownUntil) return;
-    if (!isMapMode && e.scale < 0.84 && lastGestureScale >= 0.84) {
+    if (!isMonthMode && e.scale < 0.85 && lastGestureScale >= 0.85) {
       pinchCooldownUntil = now + 520;
-      enterMapMode();
-      callbacks.onToast('🗺️ 已缩小至纵向多周日历地图', 'pink');
-    } else if (isMapMode && e.scale > 1.16 && lastGestureScale <= 1.16) {
+      enterMonthMode();
+      callbacks.onToast('🗓️ 已缩小至整月日历视图', 'pink');
+    } else if (isMonthMode && e.scale > 1.15 && lastGestureScale <= 1.15) {
       pinchCooldownUntil = now + 520;
-      const targetIso = hoveredMapMonday || findCenteredMapMonday();
-      exitMapMode(targetIso ? parseDateISO(targetIso) : null);
-      callbacks.onToast('🔍 已放大回到单周精细排课表', 'success');
+      const target = hoveredMonthDateIso ? parseDateISO(hoveredMonthDateIso) : null;
+      exitMonthMode(target);
+      callbacks.onToast('🔍 已放大回到排课表', 'success');
     }
     lastGestureScale = e.scale;
   });
@@ -177,47 +320,57 @@ export function setupWeekNavigator(store, callbacks) {
     clearTimeout(nativeMagTimer);
     nativeMagTimer = setTimeout(() => { nativeMagAccum = 0; }, 260);
 
-    if (!isMapMode && nativeMagAccum < -0.14) {
+    if (!isMonthMode && nativeMagAccum < -0.14) {
       nativeMagAccum = 0;
       pinchCooldownUntil = now + 520;
-      enterMapMode();
-      callbacks.onToast('🗺️ 已缩小至纵向多周日历地图，可上下滚看前后几周', 'pink');
+      enterMonthMode();
+      callbacks.onToast('🗓️ 已缩小至整月日历视图，点任意日期或双指张开放大返回', 'pink');
       return;
     }
 
-    if (isMapMode && nativeMagAccum > 0.14) {
+    if (isMonthMode && nativeMagAccum > 0.14) {
       nativeMagAccum = 0;
       pinchCooldownUntil = now + 520;
-      const targetIso = hoveredMapMonday || findCenteredMapMonday();
-      exitMapMode(targetIso ? parseDateISO(targetIso) : null);
-      callbacks.onToast('🔍 已放大回到单周精细排课表', 'success');
+      const target = hoveredMonthDateIso ? parseDateISO(hoveredMonthDateIso) : null;
+      exitMonthMode(target);
+      callbacks.onToast('🔍 已放大回到排课表', 'success');
     }
   };
 
-  btnToggleMap.addEventListener('click', () => {
-    if (isMapMode) exitMapMode(null);
-    else enterMapMode();
+  // 月历工具栏与「⋯」菜单切换按钮
+  document.getElementById('actToggleMap')?.addEventListener('click', () => {
+    if (isMonthMode) exitMonthMode(null);
+    else enterMonthMode();
   });
 
-  document.getElementById('btnExitMap').addEventListener('click', () => exitMapMode(null));
+  document.getElementById('btnExitMap').addEventListener('click', () => exitMonthMode(null));
 
-  document.getElementById('btnMapEarlier').addEventListener('click', () => {
-    mapWeeksBefore += 2;
-    refreshMap();
+  document.getElementById('btnMonthPrev').addEventListener('click', () => {
+    const d = new Date(monthCenterYear, monthCenterMonth - 2, 1);
+    monthCenterYear = d.getFullYear();
+    monthCenterMonth = d.getMonth() + 1;
+    refreshMonthView(true);
   });
 
-  document.getElementById('btnMapLater').addEventListener('click', () => {
-    mapWeeksAfter += 2;
-    refreshMap();
-    requestAnimationFrame(() => {
-      mapScroll.scrollTop = mapScroll.scrollHeight;
-    });
+  document.getElementById('btnMonthNext').addEventListener('click', () => {
+    const d = new Date(monthCenterYear, monthCenterMonth, 1);
+    monthCenterYear = d.getFullYear();
+    monthCenterMonth = d.getMonth() + 1;
+    refreshMonthView(true);
+  });
+
+  document.getElementById('btnMonthToday').addEventListener('click', () => {
+    const now = new Date();
+    monthCenterYear = now.getFullYear();
+    monthCenterMonth = now.getMonth() + 1;
+    refreshMonthView(true);
   });
 
   return {
-    switchWeek,
-    isMapMode: () => isMapMode,
-    exitMapMode,
-    refreshMap,
+    stepDaysAnimated,
+    isMonthMode: () => isMonthMode,
+    exitMonthMode,
+    refreshMonthView: () => refreshMonthView(false),
+    resetGearState,
   };
 }

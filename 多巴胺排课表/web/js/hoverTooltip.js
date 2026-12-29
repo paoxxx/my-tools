@@ -25,7 +25,8 @@ export function setupHoverTooltip(store) {
   function showForCard(cardEl, lesson) {
     const styleInfo = getLessonTimeStyle(lesson.startMin, lesson.endMin);
     const mark = store.getMarkById(lesson.markId);
-    const fee = store.getLessonFee(lesson);
+    const priceDetail = store.getLessonPricingDetail(lesson);
+    const fee = priceDetail.fee;
     const dur = lesson.endMin - lesson.startMin;
 
     tooltipEl.innerHTML = `
@@ -46,13 +47,15 @@ export function setupHoverTooltip(store) {
           <span class="tt-color-dot" style="background:${styleInfo.main}"></span>
           <span>${escapeHtml(lesson.studentName ? `👤 ${lesson.studentName}` : lesson.title)}</span>
         </div>
-        ${fee > 0 ? `<span class="tt-fee">🪙 ${formatMoney(fee)}</span>` : ''}
+        ${fee > 0
+          ? `<span class="tt-fee">🪙 ${formatMoney(fee)}</span>`
+          : `<span class="tt-fee" style="background:#f1f5f9;color:#475569;">${escapeHtml(priceDetail.label)} ¥0</span>`}
       </div>
 
       ${lesson.studentName ? `<div class="tt-course">📚 ${escapeHtml(lesson.title)}</div>` : ''}
 
       <div class="tt-meta">
-        <span class="tt-badge" style="border-left:3.5px solid ${styleInfo.main};">${escapeHtml(styleInfo.badgeName)}</span>
+        <span class="tt-badge" style="border-left:3.5px solid ${styleInfo.main};">${escapeHtml(priceDetail.ruleDesc)}</span>
         <span class="tt-badge">${STATUS_NAMES[lesson.status] || '待上课'}</span>
       </div>
 

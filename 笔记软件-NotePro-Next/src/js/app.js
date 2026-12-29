@@ -18,8 +18,8 @@
 
   const textLayer = $('#textlayer'), ink = $('#inklayer'), overlay = $('#overlay'), ui = $('#uilayer');
 
-  // 主工具栏 20 个快捷槽位，每个槽位均可自定义为任意单字符裸键（如 QWER / WASD / 数字键等），未编辑的默认为空，文字输入时不拦截。
-  const TOOL_SLOT_COUNT = 20;
+  // 主工具栏 25 个快捷槽位，每个槽位均可自定义为任意单字符裸键（如 QWER / WASD / 数字键等），未编辑的默认为空，文字输入时不拦截。
+  const TOOL_SLOT_COUNT = 25;
   const LEGACY_DEFAULT_13_KEYS = [
     ['Backquote', '~'], ['Digit1', '1'], ['Digit2', '2'], ['Digit3', '3'], ['Digit4', '4'], ['Digit5', '5'], ['Digit6', '6'],
     ['Digit7', '7'], ['Digit8', '8'], ['Digit9', '9'], ['Digit0', '0'], ['Minus', '-'], ['Equal', '+'],
@@ -97,12 +97,19 @@
     { id: 'text', name: '文本', icon: 'ti-typography' },
     { id: 'anno', name: '标注', icon: 'ti-scribble' },
     { id: 'straight', name: '拉直笔', icon: 'ti-line' },
-    { id: 'action-mind-space', name: '思维导图', icon: 'ti-hierarchy-2', action: 'toggleMindSpace' },
+    { id: 'action-mind-space', name: '上课白板', icon: 'ti-chalkboard', action: 'toggleMindSpace' },
+    { id: 'action-browser', name: '浏览器', icon: 'ti-world', action: 'toggleBrowser' },
     { id: 'action-new-note', name: '新建笔记', icon: 'ti-file-plus', action: 'newNote' },
     { id: 'action-pdf', name: 'PDF 资料库', icon: 'ti-file-type-pdf', action: 'pdfLibrary' },
     { id: 'action-wechat', name: '课后分享', icon: 'ti-upload', action: 'sendWechat' },
     { id: 'action-record', name: '视频采集', icon: 'ti-circle-dot', action: 'toggleRecord' },
     { id: 'action-player', name: '视频播放器', icon: 'ti-player-play', action: 'openPlayer' },
+    { id: 'action-timer-start', name: '计时开始/暂停', icon: 'ti-player-play', action: 'timerToggleStart' },
+    { id: 'action-timer-reset', name: '计时归零', icon: 'ti-rotate', action: 'timerReset' },
+    { id: 'action-timer-mode', name: '倒计时/正计时', icon: 'ti-hourglass-high', action: 'timerToggleMode' },
+    { id: 'action-timer-lap', name: '计时分圈', icon: 'ti-flag', action: 'timerLap' },
+    { id: 'action-timer-copy-laps', name: '复制分段计时', icon: 'ti-clipboard-copy', action: 'timerCopyLaps' },
+    { id: 'action-timer-edit', name: '计时设置时间', icon: 'ti-clock-edit', action: 'timerEdit' },
     { id: 'action-sidebar', name: '侧边栏', icon: 'ti-layout-sidebar-left-expand', action: 'toggleSidebar' },
     { id: 'sketch', name: '手绘画板（封存）', icon: 'ti-vector-bezier' },
     { id: 'action-inline-mind', name: '页内导图块（封存）', icon: 'ti-sitemap', action: 'insertMind' },
@@ -163,6 +170,38 @@
     Store.pref('toolOrderV1', TOOLS.map((x) => x.id));
     Store.pref('autoFillToolsV227', 1);
   }
+  // 2.30 升级：若快捷槽仍有空位，自动将「无痕浏览器」加入工具栏方便一键开启
+  if (!Store.pref('autoFillBrowserV230')) {
+    const brDef = toolDef('action-browser');
+    if (brDef && !TOOLS.some((t) => t.id === brDef.id) && !FIXED_TOOLS.some((t) => t.id === brDef.id) && TOOLS.length < TOOL_KEY_SLOTS.length) {
+      TOOLS.push(brDef);
+      Store.pref('toolOrderV1', TOOLS.map((x) => x.id));
+    }
+    Store.pref('autoFillBrowserV230', 1);
+  }
+  // 2.40 升级：将 5 个考场计时器联动按钮作为标准工具栏按钮自动补入快捷槽（保留原顺序与键位）
+  if (!Store.pref('autoFillExamTimerV240')) {
+    const timerToolIds = ['action-timer-start', 'action-timer-reset', 'action-timer-mode', 'action-timer-lap', 'action-timer-edit'];
+    let changed = false;
+    for (const tid of timerToolIds) {
+      const def = toolDef(tid);
+      if (!def || TOOLS.some((t) => t.id === def.id) || FIXED_TOOLS.some((t) => t.id === def.id)) continue;
+      if (TOOLS.length >= TOOL_KEY_SLOTS.length) break;
+      TOOLS.push(def);
+      changed = true;
+    }
+    if (changed) Store.pref('toolOrderV1', TOOLS.map((x) => x.id));
+    Store.pref('autoFillExamTimerV240', 1);
+  }
+  // 2.43 升级：自动将「复制分段计时」补入工具栏空槽（已有顺序与键位不变）
+  if (!Store.pref('autoFillTimerCopyLapsV243')) {
+    const def = toolDef('action-timer-copy-laps');
+    if (def && !TOOLS.some((t) => t.id === def.id) && !FIXED_TOOLS.some((t) => t.id === def.id) && TOOLS.length < TOOL_KEY_SLOTS.length) {
+      TOOLS.push(def);
+      Store.pref('toolOrderV1', TOOLS.map((x) => x.id));
+    }
+    Store.pref('autoFillTimerCopyLapsV243', 1);
+  }
   const saveToolOrder = () => {
     Store.pref('toolOrderV1', TOOLS.map((x) => x.id));
     Store.pref('fixedToolOrderV1', FIXED_TOOLS.map((x) => x.id));
@@ -200,6 +239,7 @@
     history: [], future: [], cfg: JSON.parse(JSON.stringify(DEFAULT_CFG)),
     showCount: false, editH: {}, edEls: {}, blockSig: {}, chips: {}, inkEls: new Map(), bbox: new Map(),
     sel: null, pageCount: 0, totalH: PAGE.h, saveTimer: null, notes: [],
+    mindDoc: null, minds: [], mindHistory: [], mindFuture: [], mindSaveTimer: null,
     slots: Object.assign({ sketch: C.PEN_COLORS.slice(), pen: C.PEN_COLORS.slice(), hl: C.HL_COLORS.slice(), text: C.PEN_COLORS.slice(), note: C.PEN_COLORS.slice(), anno: C.PEN_COLORS.slice(), laser: C.PEN_COLORS.slice() }, Store.pref('slots') || {}),
     hlPresets: [], hlPresets2: [],
   };
@@ -251,9 +291,10 @@
     Store.pref('lineSpacingV3', 1);
   }
   S.showCount = !!Store.pref('showCount');
-  S.settings = Object.assign({ snapImages: true, imageGap: 16, stepX: 0, stepY: 0, autoEraser: true, margin: 'narrow', mindWm: false }, Store.pref('settings') || {});
+  S.settings = Object.assign({ snapImages: true, imageGap: 16, stepX: 0, stepY: 0, autoEraser: true, margin: 'narrow', mindWm: false, showClockBar: false }, Store.pref('settings') || {});
   if (!C.MARGINS[S.settings.margin]) S.settings.margin = 'narrow';
   if (typeof S.settings.mindWm !== 'boolean') S.settings.mindWm = false;
+  if (typeof S.settings.showClockBar !== 'boolean') S.settings.showClockBar = false;
   S.assets = {};
   S.imgSel = null;
   S.lastTap = null;
@@ -264,6 +305,7 @@
 
   /* ---------- 撤销 / 保存 ---------- */
   const snap = () => JSON.stringify(S.doc);
+  const snapMind = () => JSON.stringify(S.mindDoc);
   function commit(before) {
     if (before != null) {
       S.history.push(before);
@@ -273,14 +315,60 @@
     touch();
     S.lastSnap = snap();
   }
+  function commitMind(before) {
+    if (!S.mindDoc) return;
+    if (before != null) {
+      S.mindHistory.push(before);
+      if (S.mindHistory.length > 80) S.mindHistory.shift();
+      S.mindFuture = [];
+    }
+    touchMind();
+  }
   function touch() {
     S.doc.modified = Date.now();
     scheduleSave();
+  }
+  function touchMind() {
+    if (!S.mindDoc) return;
+    S.mindDoc.modified = Date.now();
+    scheduleMindSave();
   }
   // 自动保存：第一次改动后 0.5 秒内一定落盘（连续操作也不会一直往后拖）
   function scheduleSave() {
     if (S.saveTimer) return;
     S.saveTimer = setTimeout(saveNow, 500);
+  }
+  function scheduleMindSave() {
+    if (S.mindSaveTimer) return;
+    S.mindSaveTimer = setTimeout(saveMindNow, 500);
+  }
+  async function saveMindNow() {
+    clearTimeout(S.mindSaveTimer);
+    S.mindSaveTimer = null;
+    if (!S.mindDoc) return;
+    const saved = await Store.mindSave(S.mindDoc);
+    if (saved && typeof saved === 'object') {
+      if (saved.title) S.mindDoc.title = saved.title;
+      if (saved.path) S.mindDoc.path = saved.path;
+      if (saved.modified) S.mindDoc.modified = saved.modified;
+    }
+    const existing = S.minds.find((x) => x.id === S.mindDoc.id);
+    if (existing) {
+      existing.title = S.mindDoc.title;
+      existing.modified = S.mindDoc.modified;
+      if (saved && saved.path) existing.path = saved.path;
+      if (saved && Number.isFinite(saved.nodeCount)) existing.nodeCount = saved.nodeCount;
+    } else {
+      S.minds.unshift({
+        id: S.mindDoc.id,
+        title: S.mindDoc.title,
+        path: S.mindDoc.path || '',
+        created: S.mindDoc.created || Date.now(),
+        modified: S.mindDoc.modified || Date.now(),
+        nodeCount: (saved && saved.nodeCount) || 0,
+      });
+    }
+    renderMindList();
   }
   async function saveNow() {
     clearTimeout(S.saveTimer);
@@ -302,7 +390,16 @@
     }
   }
   function undo() {
-    if (window.MindSpace?.isActive()) window.MindSpace.finishEdit();
+    if (window.MindSpace?.isActive()) {
+      window.MindSpace.finishEdit();
+      if (!S.mindDoc || !S.mindHistory.length) return;
+      S.mindFuture.push(snapMind());
+      S.mindDoc = JSON.parse(S.mindHistory.pop());
+      window.MindSpace.syncDoc(false);
+      touchMind();
+      scheduleControllerSync();
+      return;
+    }
     if (S.editNote) finishNoteEdit();
     if (S.mind && S.mind.editing) finishMindEdit();
     const ed = activeEditor();
@@ -313,7 +410,16 @@
     afterHistory();
   }
   function redo() {
-    if (window.MindSpace?.isActive()) window.MindSpace.finishEdit();
+    if (window.MindSpace?.isActive()) {
+      window.MindSpace.finishEdit();
+      if (!S.mindDoc || !S.mindFuture.length) return;
+      S.mindHistory.push(snapMind());
+      S.mindDoc = JSON.parse(S.mindFuture.pop());
+      window.MindSpace.syncDoc(false);
+      touchMind();
+      scheduleControllerSync();
+      return;
+    }
     if (S.editNote) finishNoteEdit();
     if (S.mind?.editing) finishMindEdit();
     const ed = activeEditor();
@@ -381,15 +487,171 @@
     const p = activeHlPreset(tool), cfg = S.cfg[tool];
     return p.type === 'bg' ? C.hexA(p.c, C.HL_LEVELS[cfg.a || 0]) : p.c;
   };
-  function setTool(id) {
-    const def = id === 'sketch' ? sketchTool : (TOOLS.find((t) => t.id === id) || toolDef(id));
-    if (!def || def.action) return;
-    if (id === 'exam') {
-      if (window.MindSpace?.isActive()) window.MindSpace.close();
-      document.dispatchEvent(new Event('notepro-exam'));
+  let boardMode = false;
+  let surfaceSwitchDepth = 0;
+  function hasActiveSecondarySurface() {
+    return !!(
+      window.IncognitoBrowser?.active?.() ||
+      window.VideoPlayer?.active?.() ||
+      window.PdfPreview?.active?.() ||
+      window.ExamScene?.isActive?.()
+    );
+  }
+  function hasOverlaySurface() {
+    return !!(hasActiveSecondarySurface() || window.MindSpace?.isActive?.());
+  }
+  function isBoardActive() {
+    return !window.MindSpace?.isActive?.() && !hasActiveSecondarySurface();
+  }
+  function handleSecondarySurfaceClosed() {
+    if (surfaceSwitchDepth > 0 || boardMode) return;
+    if (!window.MindSpace?.isActive?.() && !hasActiveSecondarySurface() && S.doc) {
+      if (Laser.isOverlay()) Laser.setOverlay(false);
+      window.MindSpace?.open?.();
+    }
+  }
+  function laserSlotCode() {
+    const i = TOOLS.findIndex((t) => t.id === 'laser');
+    return i >= 0 && TOOL_KEY_SLOTS[i] ? (TOOL_KEY_SLOTS[i][0] || '') : '';
+  }
+  function toggleLaserAction(force) {
+    if (hasOverlaySurface()) {
+      const next = typeof force === 'boolean' ? force : !Laser.isOverlay();
+      Laser.setOverlay(next);
+      scheduleControllerSync();
+      return next;
+    }
+    const wantOn = typeof force === 'boolean' ? force : (S.tool !== 'laser');
+    if (wantOn) {
+      if (S.tool !== 'laser') setTool('laser');
+      else Laser.active(true);
+      scheduleControllerSync();
+      return true;
+    }
+    if (S.tool === 'laser') {
+      const back = (S.lastTool && S.lastTool !== 'laser' && S.lastTool !== 'exam' && (S.lastTool === 'sketch' || allBarTools().some((t) => t.id === S.lastTool)))
+        ? S.lastTool
+        : firstUsableTool().id;
+      setTool(back === 'laser' ? 'pen1' : back);
+    } else {
+      Laser.active(false);
+    }
+    scheduleControllerSync();
+    return false;
+  }
+  async function closeOtherSurfaces(keep) {
+    surfaceSwitchDepth++;
+    try {
+      boardMode = (keep === 'board' || keep === null);
+      if (Laser.isOverlay()) Laser.setOverlay(false);
+      closeSettings(); closeToolManager(); closeExport(); closeKeys();
+      if (S.editNote) finishNoteEdit();
+      if (S.mind && S.mind.editing) finishMindEdit();
+      if (activeEditor()) { try { activeEditor().blur(); } catch {} flushTyping(); }
+      if (keep !== 'browser' && window.IncognitoBrowser?.active?.()) {
+        await window.IncognitoBrowser.close();
+      }
+      if (keep !== 'player' && window.VideoPlayer?.active?.()) {
+        window.VideoPlayer.close?.();
+      }
+      if (keep !== 'pdf' && window.PdfPreview?.active?.()) {
+        window.PdfPreview.close?.();
+      }
+      if (keep !== 'mind' && window.MindSpace?.isActive?.()) {
+        window.MindSpace.close();
+      }
+      if (keep !== 'exam' && window.ExamScene?.isActive?.()) {
+        window.ExamScene.close?.();
+      }
+    } finally {
+      surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+    }
+  }
+  async function returnToHome() {
+    surfaceSwitchDepth++;
+    try {
+      boardMode = false;
+      if (Laser.isOverlay()) Laser.setOverlay(false);
+      if (S.tool === 'laser') Laser.active(false);
+      closeSettings(); closeToolManager(); closeExport(); closeKeys(); closeMenu();
+      if (S.editNote) finishNoteEdit();
+      if (S.mind && S.mind.editing) finishMindEdit();
+      if (activeEditor()) { try { activeEditor().blur(); } catch {} flushTyping(); }
+      if (window.IncognitoBrowser?.active?.()) await window.IncognitoBrowser.close();
+      if (window.VideoPlayer?.active?.()) window.VideoPlayer.close?.();
+      if (window.PdfPreview?.active?.()) window.PdfPreview.close?.();
+      if (window.ExamScene?.isActive?.()) window.ExamScene.close?.();
+      if ((S.mindDoc || S.doc) && window.MindSpace && !window.MindSpace.isActive()) {
+        window.MindSpace.open();
+      }
+    } finally {
+      surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+    }
+    Laser.syncSurface();
+    scheduleControllerSync();
+  }
+  async function openBoardSurface() {
+    await closeOtherSurfaces('board');
+    Laser.syncSurface();
+    scheduleControllerSync();
+  }
+  async function toggleExamAction() {
+    const isTopExam = !!(
+      window.ExamScene?.isActive?.() &&
+      !window.IncognitoBrowser?.active?.() &&
+      !window.VideoPlayer?.active?.() &&
+      !window.PdfPreview?.active?.() &&
+      !window.MindSpace?.isActive?.()
+    );
+    if (isTopExam) {
+      if (Laser.isOverlay()) Laser.setOverlay(false);
+      boardMode = false;
+      window.ExamScene.close?.();
+      handleSecondarySurfaceClosed();
+      scheduleControllerSync();
       return;
     }
-    if (window.MindSpace?.isActive()) window.MindSpace.close();
+    surfaceSwitchDepth++;
+    try {
+      await closeOtherSurfaces('exam');
+      if (window.ExamScene?.open) window.ExamScene.open();
+      else document.dispatchEvent(new Event('notepro-exam'));
+    } finally {
+      surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+    }
+    scheduleControllerSync();
+  }
+  async function togglePdfLibraryAction() {
+    if (window.PdfPreview?.active?.()) {
+      if (Laser.isOverlay()) Laser.setOverlay(false);
+      boardMode = false;
+      window.PdfPreview.close?.();
+      handleSecondarySurfaceClosed();
+      scheduleControllerSync();
+      return;
+    }
+    if (!window.api?.pdfList) return toast('请重启桌面版以使用 PDF 资料库');
+    surfaceSwitchDepth++;
+    try {
+      await closeOtherSurfaces('pdf');
+      await window.PdfPreview.open();
+    } finally {
+      surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+    }
+    scheduleControllerSync();
+  }
+  function setTool(id, opts) {
+    const def = id === 'sketch' ? sketchTool : (TOOLS.find((t) => t.id === id) || toolDef(id));
+    if (!def || def.action) return;
+    if (id === 'laser' && !opts?.keepSurface && hasOverlaySurface()) {
+      toggleLaserAction();
+      return;
+    }
+    if (id === 'exam') {
+      toggleExamAction();
+      return;
+    }
+    if (!opts?.keepSurface) closeOtherSurfaces('board');
     if (S.tool==='sketch' && id!=='sketch') {
       if (act?.cancel) { act.cancel(); act = null; }
       S.sketchId = null;
@@ -403,7 +665,7 @@
     if (id !== 'lasso') clearSel();
     if (id !== 'note' && S.editNote) finishNoteEdit();
     if (id !== 'note' && typeof hideDivider === 'function') hideDivider();
-    Laser.active(id === 'laser');
+    Laser.active(id === 'laser' && !opts?.keepSurface);
     renderTools();
     Store.pref('tool', id);
   }
@@ -413,6 +675,8 @@
     if (t && t.action) {
       const dispatch = window.App && window.App.doAction ? window.App.doAction : doAction;
       dispatch(t.action);
+    } else if (t && t.id === 'laser') {
+      toggleLaserAction();
     } else if (t) setTool(t.id);
   }
   function allBarTools() { return TOOLS.concat(FIXED_TOOLS); }
@@ -572,7 +836,6 @@
     if (typeof closeSlotColorPop === 'function') closeSlotColorPop();
     const tools = $('#tools');
     if (!tools) {
-      if (document.body.classList.contains('zen')) renderZenBtn();
       if (typeof scheduleControllerSync === 'function') scheduleControllerSync();
       return;
     }
@@ -629,7 +892,6 @@
     manage.onclick = (e) => { e.stopPropagation(); openToolManager(); };
     tools.appendChild(manage);
     renderOptions();
-    if (document.body.classList.contains('zen')) renderZenBtn();
     if (typeof scheduleControllerSync === 'function') scheduleControllerSync();
   }
   document.addEventListener('pointerdown', (e) => { if (toolManager && !toolManager.contains(e.target) && !e.target.closest('.tool.manage')) closeToolManager(); }, true);
@@ -878,6 +1140,7 @@
       const cfg = S.cfg.laser;
       colorRow(o, 'laser', cfg, (c, live) => {
         cfg.c = c; saveCfg();
+        Laser.syncColor();
         if (live) {
           const btn = $('#tools .tool.on');
           const bar = btn && btn.querySelector('.bar');
@@ -1702,11 +1965,43 @@
     const t = e.target;
     const nodeSelected = t?.classList?.contains('mn') && (S.mind?.editing?.armed || newMindPlaceholder());
     if (e.defaultPrevented || t?.matches?.('textarea,input,select') || (t?.isContentEditable && !nodeSelected)) return;
+    if (window.ExamScene?.isActive?.() || window.MindSpace?.isActive() || window.PdfPreview?.active() || window.VideoPlayer?.active() || window.IncognitoBrowser?.active?.()) return;
     const cd = e.clipboardData;
     if (!cd) return;
+    // 优先检测粘贴的 PDF 文件（访达 ⌘C 复制 PDF 时剪贴板常附带文件名文本，须优先识别为 PDF 内页插入）
+    const directPdfs = Array.from(cd.files || [])
+      .filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')
+      .map((f) => (window.api?.pathForFile ? window.api.pathForFile(f) : ''))
+      .filter(Boolean);
+    if (directPdfs.length) {
+      e.preventDefault();
+      insertPdfFiles(directPdfs);
+      return;
+    }
     const html = cd.getData('text/html');
     const plain = cd.getData('text/markdown') || cd.getData('text/plain');
     const text = plain.trim() ? plain : html ? htmlToText(html) : '';
+    // 若剪贴板疑似来自 Finder 文件复制（纯文本为 *.pdf 文件名或无文本且有系统文件剪贴板），异步向主进程确认
+    const maybeFinderPdf = !html && (!text.trim() || /^\S[^\n]*\.pdf$/i.test(text.trim()));
+    if (maybeFinderPdf && window.api?.clipPdfFiles) {
+      e.preventDefault();
+      const imageFile = Array.from(cd.items || []).filter((x) => x.kind === 'file' && /^image\//.test(x.type)).map((x) => x.getAsFile())[0];
+      window.api.clipPdfFiles().then((pdfPaths) => {
+        if (pdfPaths && pdfPaths.length) {
+          insertPdfFiles(pdfPaths);
+          return;
+        }
+        if (text && text.trim()) { pasteAsBlock(text); return; }
+        clipRichText().then((rt) => {
+          if (rt && rt.trim()) pasteAsBlock(rt);
+          else if (imageFile) fileToDataURL(imageFile).then((u) => insertImage(u));
+        });
+      }).catch(() => {
+        if (text && text.trim()) pasteAsBlock(text);
+        else if (imageFile) fileToDataURL(imageFile).then((u) => insertImage(u));
+      });
+      return;
+    }
     let parsed = C.parseMindOutline(plain);
     if (html && !parsed?.auto) {
       const rich = htmlMindOutline(html);
@@ -2878,15 +3173,24 @@
   let pendingBack = null;
 
 
-  /* ---------- 镭射：悬空只有光点，按下时才有尾迹；不写进笔记 ---------- */
+  /* ---------- 镭射：悬空只有光点，按下时才有尾迹；不写进笔记，支持穿透覆盖所有界面 ---------- */
   const Laser = (() => {
+    const stage = document.createElement('div');
+    stage.id = 'laser-stage';
+    try { stage.setAttribute('popover', 'manual'); } catch {}
     const cv = document.createElement('canvas');
     cv.id = 'laser';
-    document.body.appendChild(cv);
+    stage.appendChild(cv);
+    document.body.appendChild(stage);
     const ctx = cv.getContext('2d');
-    let on = false, down = false, raf = 0, cur = null, dpr = 1;
+    let boardOn = false, overlayOn = false, down = false, raf = 0, cur = null, dpr = 1;
     let pts = [];
+    let browserLaserSent = false;
     const LIFE = 450;
+
+    function isActive() {
+      return overlayOn || (boardOn && !hasOverlaySurface());
+    }
     function rgb() {
       const h = String(S.cfg.laser.c || '#FF0000').replace('#', '').slice(0, 6);
       return [0, 2, 4].map((n) => parseInt(h.slice(n, n + 2), 16) || 0);
@@ -2898,6 +3202,56 @@
     }
     resize();
     window.addEventListener('resize', resize);
+
+    function clearCanvas() {
+      pts = [];
+      cur = null;
+      down = false;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cv.width, cv.height);
+    }
+
+    function showTopLayer() {
+      if (typeof stage.showPopover !== 'function') return;
+      try {
+        if (stage.matches(':popover-open')) stage.hidePopover();
+      } catch {}
+      try { stage.showPopover(); } catch {}
+    }
+
+    function hideTopLayer() {
+      if (typeof stage.hidePopover !== 'function') return;
+      try {
+        if (stage.matches(':popover-open')) stage.hidePopover();
+      } catch {}
+    }
+
+    function syncBrowserLaser() {
+      const brActive = !!(window.IncognitoBrowser && window.IncognitoBrowser.active && window.IncognitoBrowser.active());
+      const wantBrowser = !!(overlayOn && brActive);
+      if (wantBrowser || browserLaserSent) {
+        browserLaserSent = wantBrowser;
+        window.api?.browserSetLaser?.({
+          active: wantBrowser,
+          color: S.cfg.laser.c || '#FF0000',
+          slotCode: laserSlotCode(),
+        }).catch?.(() => {});
+      }
+    }
+
+    function syncVisualState() {
+      const brActive = !!(window.IncognitoBrowser && window.IncognitoBrowser.active && window.IncognitoBrowser.active());
+      const domOverlay = !!(overlayOn && !brActive);
+      document.body.classList.toggle('laser-overlay', domOverlay);
+      if (isActive()) {
+        showTopLayer();
+      } else {
+        clearCanvas();
+        hideTopLayer();
+      }
+      syncBrowserLaser();
+    }
+
     function kick() { if (!raf) raf = requestAnimationFrame(frame); }
     // 一整条平滑路径一次画完，避免分段叠加出现小圆点
     function tailPath(list) {
@@ -2949,27 +3303,148 @@
       }
       if (pts.length) kick();
     }
+
     const evName = 'onpointerrawupdate' in window ? 'pointerrawupdate' : 'pointermove';
-    scroller.addEventListener(evName, (e) => {
-      if (!on) return;
+    const isDomOverlayActive = () => !!(overlayOn && !(window.IncognitoBrowser?.active?.()));
+
+    window.addEventListener(evName, (e) => {
+      if (!isActive()) return;
+      // 白板模式下仅追踪工作区，覆盖模式下全屏追踪并阻止底层 hover 误弹出控制栏
+      if (!overlayOn && !scroller.contains(e.target)) return;
       const evs = e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e];
       const now = performance.now();
       if (down) for (const ev of evs) pts.push({ x: ev.clientX, y: ev.clientY, t: now });
       const last = evs[evs.length - 1];
       cur = { x: last.clientX, y: last.clientY };
+      if (isDomOverlayActive()) e.stopImmediatePropagation();
+      kick();
+    }, true);
+    if (evName !== 'pointermove') {
+      window.addEventListener('pointermove', (e) => {
+        if (!isDomOverlayActive()) return;
+        // 阻止考官/视频播放器等底部控制栏因鼠标划过弹出
+        e.stopImmediatePropagation();
+      }, true);
+    }
+
+    window.addEventListener('pointerdown', (e) => {
+      if (!isDomOverlayActive()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.button === 2) {
+        setOverlay(false);
+        scheduleControllerSync();
+        return;
+      }
+      if (e.button !== 0) return;
+      down = true;
+      cur = { x: e.clientX, y: e.clientY };
+      pts.push({ x: e.clientX, y: e.clientY, t: performance.now() });
+      kick();
+    }, true);
+
+    const endOverlayPress = (e) => {
+      if (!isDomOverlayActive()) return;
+      if (down) { down = false; kick(); }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('pointerup', endOverlayPress, true);
+    window.addEventListener('pointercancel', endOverlayPress, true);
+
+    const blockOverlayClick = (e) => {
+      if (!isDomOverlayActive()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('click', blockOverlayClick, true);
+    window.addEventListener('dblclick', blockOverlayClick, true);
+    window.addEventListener('contextmenu', blockOverlayClick, true);
+
+    document.documentElement.addEventListener('pointerleave', () => {
+      if (!isActive()) return;
+      cur = null;
+      down = false;
       kick();
     });
-    scroller.addEventListener('pointerleave', () => { cur = null; kick(); });
+    window.addEventListener('blur', () => {
+      if (!isActive()) return;
+      cur = null;
+      down = false;
+      kick();
+    });
+
+    function setOverlay(v) {
+      const next = !!v && hasOverlaySurface();
+      if (overlayOn === next) {
+        if (next) syncVisualState();
+        return;
+      }
+      overlayOn = next;
+      if (overlayOn) {
+        // 开启覆盖层镭射时清掉题本等输入框的闪烁光标，画面更干净
+        const ae = document.activeElement;
+        if (ae && ae.closest && ae.closest('#fp-questions, #fp-timer')) {
+          try { ae.blur(); } catch {}
+        }
+      } else {
+        clearCanvas();
+      }
+      syncVisualState();
+      if (overlayOn) kick();
+    }
+
+    if (window.api?.onBrowserLaserOff) {
+      window.api.onBrowserLaserOff(() => {
+        if (overlayOn) {
+          setOverlay(false);
+          scheduleControllerSync();
+        }
+      });
+    }
+
     return {
       active(v) {
-        on = v;
-        if (!v) { pts = []; cur = null; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); }
+        boardOn = !!v;
+        if (!boardOn && !overlayOn) clearCanvas();
+        syncVisualState();
+      },
+      setOverlay,
+      isOverlay: () => overlayOn,
+      isActive,
+      syncColor() {
+        syncBrowserLaser();
+        if (isActive()) kick();
+      },
+      syncSurface() {
+        if (overlayOn && !hasOverlaySurface()) {
+          overlayOn = false;
+          clearCanvas();
+        }
+        syncVisualState();
+      },
+      raiseTopLayer() {
+        if (isActive()) showTopLayer();
       },
       press() {
         down = true;
         if (cur) pts.push({ x: cur.x, y: cur.y, t: performance.now() });
         kick();
         return { move() {}, end() { down = false; kick(); } };
+      },
+      getDebugState() {
+        let popoverOpen = false;
+        try { popoverOpen = stage.matches(':popover-open'); } catch {}
+        return {
+          active: isActive(),
+          overlay: overlayOn,
+          board: boardOn,
+          down,
+          cur,
+          ptsCount: pts.length,
+          popoverOpen,
+          color: S.cfg.laser.c,
+        };
       },
     };
   })();
@@ -3357,12 +3832,109 @@
     relayout();
     commit(before);
   }
+  let insertingPdfBoard = false;
+  function nextBlankPageIndexForPdf(doc) {
+    let maxY = -1;
+    for (const it of doc.items || []) {
+      const li = S.layout?.items?.[it.id];
+      const hasContent = it.type === 'mind' || (it.type === 'text' && String(it.text || '').trim().length > 0);
+      if (hasContent && li && li.bottom > maxY) maxY = li.bottom;
+    }
+    for (const im of doc.images || []) {
+      const top = C.imageTop(S.layout, im);
+      if (top + im.h > maxY) maxY = top + im.h;
+    }
+    for (const s of doc.strokes || []) {
+      const ay = C.strokeAnchorY(S.layout, s);
+      for (const p of s.pts || []) if (p[1] + ay > maxY) maxY = p[1] + ay;
+    }
+    for (const n of doc.notes || []) {
+      if (!String(n.text || '').trim()) continue;
+      const nt = C.noteTop(S.layout, n);
+      if (nt + n.s * 1.4 > maxY) maxY = nt + n.s * 1.4;
+    }
+    if (maxY < 0) return 0;
+    return Math.floor(maxY / PAGE.h) + 1;
+  }
+  async function insertPdfFiles(paths) {
+    if (!window.api?.pdfInsertBoard) return toast('请重启桌面版以支持插入 PDF 内页');
+    if (insertingPdfBoard) return toast('正在导入 PDF 内页，请稍候…');
+    const doc = S.doc;
+    if (!doc) return;
+    insertingPdfBoard = true;
+    toast('正在解析 PDF 页面…', 0);
+    try {
+      const res = await window.api.pdfInsertBoard(paths);
+      if (!res || res.canceled) { toast(''); return; }
+      if (doc !== S.doc) return;
+      const pages = Array.isArray(res.pages) ? res.pages : [];
+      if (!pages.length) {
+        toast((res.errors && res.errors[0]) || '未找到可插入的 PDF 页面', 3500);
+        return;
+      }
+      flushTyping();
+      const before = snap();
+      const startPage = nextBlankPageIndexForPdf(doc);
+      doc.images = doc.images || [];
+      pages.forEach((pg, idx) => {
+        S.assets[pg.ref] = pg.dataUrl;
+        const nw = Math.max(1, Number(pg.nw) || 1240);
+        const nh = Math.max(1, Number(pg.nh) || 1754);
+        const scale = Math.min(PAGE.w / nw, PAGE.h / nh);
+        const w = C.r2(nw * scale);
+        const h = C.r2(nh * scale);
+        const x = C.r2((PAGE.w - w) / 2);
+        const pageIndex = startPage + idx;
+        const top = C.r2(pageIndex * PAGE.h + (PAGE.h - h) / 2);
+        doc.images.push({
+          id: C.uid(),
+          ref: pg.ref,
+          nw,
+          nh,
+          x,
+          w,
+          h,
+          crop: { l: 0, t: 0, r: 0, b: 0 },
+          a: 'top',
+          ay: 0,
+          dy: top,
+          locked: true,
+          pdfPage: true,
+          pdfName: pg.fileName || '',
+          pdfPageNo: pg.pageNo || (idx + 1),
+        });
+      });
+      doc.minPages = Math.max(doc.minPages || 1, startPage + pages.length);
+      selectImage(null);
+      relayout();
+      commit(before);
+      const targetScroll = Math.max(0, startPage * PAGE.h * S.zoom);
+      scroller.scrollTo({ top: targetScroll, behavior: 'smooth' });
+      const msg = res.truncated > 0
+        ? `已插入 PDF 共 ${pages.length} 页（超出上限跳过 ${res.truncated} 页）`
+        : res.errors && res.errors.length
+          ? `已插入 ${pages.length} 页，${res.errors.length} 处失败`
+          : `已插入 PDF 内页，共 ${pages.length} 页`;
+      toast(msg, 2400);
+    } catch (err) {
+      toast('插入 PDF 失败：' + (err?.message || '未知错误'), 3500);
+    } finally {
+      insertingPdfBoard = false;
+    }
+  }
   paper.addEventListener('dragover', (e) => { e.preventDefault(); });
   paper.addEventListener('drop', (e) => {
+    if (window.PdfPreview?.active() || window.MindSpace?.isActive() || window.VideoPlayer?.active() || window.IncognitoBrowser?.active?.()) return;
     e.preventDefault();
-    const files = Array.from(e.dataTransfer.files || []).filter((f) => /^image\//.test(f.type));
+    const allFiles = Array.from(e.dataTransfer.files || []);
+    const pdfPaths = allFiles
+      .filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')
+      .map((f) => (window.api?.pathForFile ? window.api.pathForFile(f) : ''))
+      .filter(Boolean);
+    const imgFiles = allFiles.filter((f) => /^image\//.test(f.type));
+    if (pdfPaths.length) insertPdfFiles(pdfPaths);
     const pt = toPaper(e);
-    files.forEach((f, k) => fileToDataURL(f).then((u) => insertImage(u, { x: pt.x + k * 20, y: pt.y + k * 20 })));
+    imgFiles.forEach((f, k) => fileToDataURL(f).then((u) => insertImage(u, { x: pt.x + k * 20, y: pt.y + k * 20 })));
   });
 
 
@@ -3694,10 +4266,19 @@
     if (!added.length) toast('没有在文件里找到字体');
   }
   if (window.api && window.api.onFontsChanged) window.api.onFontsChanged(async () => { await refreshFonts(); });
-  // 字体文件或压缩包直接拖进窗口也能导入
+  // 字体文件或压缩包直接拖进窗口也能导入；白板状态下拖入 PDF 直接插入白板内页
   document.addEventListener('dragover', (e) => e.preventDefault());
   document.addEventListener('drop', (e) => {
+    if (window.PdfPreview?.active() || window.MindSpace?.isActive() || window.VideoPlayer?.active() || window.IncognitoBrowser?.active?.()) return;
     const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+    if (pdfs.length) {
+      e.preventDefault();
+      e.stopPropagation();
+      const paths = pdfs.map((f) => (window.api && window.api.pathForFile ? window.api.pathForFile(f) : '')).filter(Boolean);
+      if (paths.length) insertPdfFiles(paths);
+      return;
+    }
     const fonts = files.filter((f) => /\.(ttf|otf|ttc|woff2?|zip)$/i.test(f.name));
     if (!fonts.length) return;
     e.preventDefault();
@@ -4328,6 +4909,294 @@
       if (!S.assets[im.ref]) { const u = await Store.loadAsset(im.ref); if (u) S.assets[im.ref] = u; }
     }
   }
+  function activeMindMap() {
+    if (S.mindDoc && S.mindDoc.mindMap && S.mindDoc.mindMap.root) return S.mindDoc.mindMap;
+    if (S.doc && S.doc.mindMap && S.doc.mindMap.root) return S.doc.mindMap;
+    return null;
+  }
+
+  /* ---------- 独立思维导图 (.xmind) 列表与存取 ---------- */
+  let mindDirInfo = { dir: '', shortName: 'minds', isCustomDir: false };
+  let notesDirInfo = { dir: '', shortName: 'NotePro-Next', isCustomDir: false };
+  let mindRenaming = null;
+  let lastMindClick = null;
+
+  function newMindTitleLocal(existing) {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const base = `导图 ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}.${pad(d.getMinutes())}`;
+    const set = new Set((existing || []).map((x) => window.normalizeNoteTitle(String(x || ''))));
+    if (!set.has(base)) return base;
+    let i = 1;
+    while (set.has(`${base}（${i}）`)) i++;
+    return `${base}（${i}）`;
+  }
+
+  function updateNotesDirUI() {
+    const nameEl = $('#note-dir-name');
+    const resetBtn = $('#btn-note-reset');
+    if (nameEl) {
+      const full = notesDirInfo.dir || '';
+      const shortName = notesDirInfo.shortName || (full ? full.split('/').filter(Boolean).pop() || full : 'NotePro-Next');
+      nameEl.textContent = shortName;
+      nameEl.title = full || shortName;
+    }
+    if (resetBtn) resetBtn.hidden = !notesDirInfo.isCustomDir;
+  }
+
+  function updateMindDirUI() {
+    const nameEl = $('#mind-dir-name');
+    const resetBtn = $('#btn-mind-reset');
+    if (nameEl) {
+      const full = mindDirInfo.dir || '';
+      const shortName = mindDirInfo.shortName || (full ? full.split('/').filter(Boolean).pop() || full : 'minds');
+      nameEl.textContent = shortName;
+      nameEl.title = full || shortName;
+    }
+    if (resetBtn) resetBtn.hidden = !mindDirInfo.isCustomDir;
+  }
+
+  async function refreshNotesList() {
+    try {
+      const [list, dirInfo] = await Promise.all([
+        Store.list(),
+        window.api?.notesGetDir ? window.api.notesGetDir() : Promise.resolve(notesDirInfo),
+      ]);
+      S.notes = Array.isArray(list) ? list : [];
+      if (dirInfo && dirInfo.dir) notesDirInfo = dirInfo;
+      updateNotesDirUI();
+      renderNoteList();
+    } catch { /* 忽略 */ }
+  }
+
+  async function refreshMindList() {
+    try {
+      const [list, dirInfo] = await Promise.all([
+        Store.mindList(),
+        window.api?.mindGetDir ? window.api.mindGetDir() : Promise.resolve(mindDirInfo),
+      ]);
+      S.minds = Array.isArray(list) ? list : [];
+      if (dirInfo && dirInfo.dir) mindDirInfo = dirInfo;
+      updateMindDirUI();
+      renderMindList();
+    } catch { /* 忽略 */ }
+  }
+
+  function renderMindList() {
+    if (mindRenaming) return;
+    const box = $('#mindlist');
+    if (box) {
+      box.innerHTML = '';
+      S.minds.sort((a, b) => (b.modified || 0) - (a.modified || 0));
+      for (const m of S.minds) {
+        const d = el('div', 'note' + (S.mindDoc && m.id === S.mindDoc.id ? ' on' : ''));
+        d.innerHTML = `<div class="t"></div><div class="d">${fmtDate(m.modified || Date.now())}</div><button class="del" title="删除导图"><i class="ti ti-trash"></i></button>`;
+        d.querySelector('.t').textContent = m.title || '未命名导图';
+        d.dataset.id = m.id;
+        d.onclick = (e) => {
+          if (e.target.closest('.del') || e.target.closest('.rn')) return;
+          const now = performance.now(), lc = lastMindClick;
+          lastMindClick = { id: m.id, t: now };
+          if (lc && lc.id === m.id && now - lc.t < 450 && e.target.closest('.t')) {
+            lastMindClick = null;
+            startMindRename(m.id);
+            return;
+          }
+          openMind(m.id);
+        };
+        d.querySelector('.del').onclick = async (e) => {
+          e.stopPropagation();
+          await deleteMindDoc(m.id);
+        };
+        box.appendChild(d);
+      }
+    }
+    scheduleControllerSync();
+  }
+
+  function startMindRename(id) {
+    const row = $('#mindlist')?.querySelector(`.note[data-id="${id}"]`);
+    const m = S.minds.find((x) => x.id === id);
+    if (!row || !m) return;
+    mindRenaming = id;
+    const t = row.querySelector('.t');
+    t.classList.add('renaming');
+    t.innerHTML = '<div class="rn"><input><button class="ok" title="确定（回车）"><i class="ti ti-check"></i></button><button class="no" title="取消（Esc）"><i class="ti ti-x"></i></button></div>';
+    const inp = t.querySelector('input');
+    inp.value = m.title || '';
+    inp.focus(); inp.select();
+    let finished = false;
+    const finish = async (ok) => {
+      if (finished) return;
+      finished = true;
+      const v = inp.value.replace(/\s+/g, ' ').trim();
+      mindRenaming = null;
+      if (ok && v && v !== m.title) await renameMindDoc(id, v);
+      renderMindList();
+    };
+    t.querySelectorAll('button').forEach((b) => b.addEventListener('mousedown', (e) => e.preventDefault()));
+    t.querySelector('.ok').onclick = (e) => { e.stopPropagation(); finish(true); };
+    t.querySelector('.no').onclick = (e) => { e.stopPropagation(); finish(false); };
+    inp.addEventListener('click', (e) => e.stopPropagation());
+    inp.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); finish(true); }
+      if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    inp.addEventListener('blur', () => setTimeout(() => finish(false), 0));
+  }
+
+  async function openMind(id, { skipSave = false, staySurface = false } = {}) {
+    if (!id) return false;
+    if (window.MindSpace?.isActive()) window.MindSpace.finishEdit();
+    if (!skipSave && S.mindSaveTimer) await saveMindNow();
+    const d = await Store.mindLoad(id);
+    if (!d) return false;
+    if (!d.mindMap || !d.mindMap.root) d.mindMap = C.newFullMind();
+    S.mindDoc = d;
+    S.mindHistory = [];
+    S.mindFuture = [];
+    Store.pref('lastMind', d.id);
+    if (window.MindSpace) window.MindSpace.syncDoc(true);
+    if (!staySurface) await returnToHome();
+    renderMindList();
+    scheduleControllerSync();
+    return true;
+  }
+
+  async function newMindDoc({ initialMindMap = null, customTitle = '', staySurface = false } = {}) {
+    if (window.MindSpace?.isActive()) window.MindSpace.finishEdit();
+    if (S.mindSaveTimer) await saveMindNow();
+    const now = Date.now();
+    const title = customTitle
+      ? window.normalizeNoteTitle(customTitle)
+      : newMindTitleLocal(S.minds.map((x) => x.title));
+    S.mindDoc = {
+      id: C.uid(),
+      title,
+      created: now,
+      modified: now,
+      mindMap: initialMindMap ? JSON.parse(JSON.stringify(initialMindMap)) : C.newFullMind(),
+    };
+    S.mindHistory = [];
+    S.mindFuture = [];
+    await saveMindNow();
+    Store.pref('lastMind', S.mindDoc.id);
+    if (window.MindSpace) window.MindSpace.syncDoc(true);
+    if (!staySurface) await returnToHome();
+    scheduleControllerSync();
+    return S.mindDoc;
+  }
+
+  async function renameMindDoc(id, title) {
+    const cleaned = window.normalizeNoteTitle(String(title || '').replace(/\s+/g, ' ').trim());
+    if (!cleaned) return;
+    if (S.mindDoc && S.mindDoc.id === id) {
+      if (S.mindSaveTimer) await saveMindNow();
+      S.mindDoc.title = cleaned;
+    }
+    const res = await Store.mindRename(id, cleaned);
+    if (res && S.mindDoc && S.mindDoc.id === id) {
+      if (res.title) S.mindDoc.title = res.title;
+      if (res.path) S.mindDoc.path = res.path;
+    }
+    await refreshMindList();
+  }
+
+  async function deleteMindDoc(id) {
+    if (!id) return;
+    await Store.mindRemove(id);
+    S.minds = S.minds.filter((x) => x.id !== id);
+    if (S.mindDoc && S.mindDoc.id === id) {
+      clearTimeout(S.mindSaveTimer);
+      S.mindSaveTimer = null;
+      if (S.minds.length) await openMind(S.minds[0].id, { skipSave: true, staySurface: !window.MindSpace?.isActive() });
+      else await newMindDoc({ staySurface: !window.MindSpace?.isActive() });
+    }
+    renderMindList();
+  }
+
+  async function importMindFiles(paths) {
+    if (!window.api?.mindImport) return toast('当前调试模式不支持导入导图文件');
+    const res = await window.api.mindImport(paths);
+    if (!res || res.canceled) return;
+    await refreshMindList();
+    if (res.lastId) {
+      await openMind(res.lastId);
+      const count = (res.imported && res.imported.length) || 1;
+      const errNote = res.errors && res.errors.length ? `（${res.errors.length} 个失败）` : '';
+      toast(`已导入 ${count} 份导图并保存为 .xmind${errNote}`, 2200);
+    } else if (res.errors && res.errors.length) {
+      toast('导入失败：' + res.errors[0], 3000);
+    }
+  }
+
+  async function exportMindMarkdown() {
+    if (!window.api?.mindExportMd) return toast('当前调试模式不支持导出 Markdown');
+    if (window.MindSpace?.isActive()) window.MindSpace.finishEdit();
+    if (!S.mindDoc || !S.mindDoc.mindMap?.root) return toast('当前暂无思维导图');
+    await saveMindNow();
+    const res = await window.api.mindExportMd(S.mindDoc);
+    if (res && res.ok) toast('导图 Markdown (.md) 已导出', 1800);
+    else if (res && !res.canceled && res.msg) toast(res.msg, 2600);
+  }
+
+  async function exportMindXmind() {
+    if (!window.api?.mindExportXmind) return toast('当前调试模式不支持导出 XMind');
+    if (window.MindSpace?.isActive()) window.MindSpace.finishEdit();
+    if (!S.mindDoc || !S.mindDoc.mindMap?.root) return toast('当前暂无思维导图');
+    await saveMindNow();
+    const res = await window.api.mindExportXmind(S.mindDoc);
+    if (res && res.ok) toast('标准 XMind (.xmind) 文件已导出', 1800);
+    else if (res && !res.canceled && res.msg) toast(res.msg, 2600);
+  }
+
+  async function chooseNotesDir() {
+    const res = await window.api?.notesChooseDir?.();
+    if (res && !res.canceled) {
+      notesDirInfo = { dir: res.dir, shortName: res.shortName, isCustomDir: !!res.isCustomDir };
+      updateNotesDirUI();
+      await refreshNotesList();
+      if (S.notes.length && (!S.doc || !S.notes.some((x) => x.id === S.doc.id))) {
+        await openNote(S.notes[0].id, true);
+      }
+      toast('笔记保存位置已更新', 1600);
+    }
+  }
+
+  async function resetNotesDir() {
+    const res = await window.api?.notesResetDir?.();
+    if (res && res.dir) {
+      notesDirInfo = { dir: res.dir, shortName: res.shortName, isCustomDir: false };
+      updateNotesDirUI();
+      await refreshNotesList();
+      toast('已恢复默认笔记保存位置', 1600);
+    }
+  }
+
+  async function chooseMindDir() {
+    const res = await window.api?.mindChooseDir?.();
+    if (res && !res.canceled) {
+      mindDirInfo = { dir: res.dir, shortName: res.shortName, isCustomDir: !!res.isCustomDir };
+      updateMindDirUI();
+      await refreshMindList();
+      if (S.minds.length && (!S.mindDoc || !S.minds.some((x) => x.id === S.mindDoc.id))) {
+        await openMind(S.minds[0].id, { skipSave: true, staySurface: !window.MindSpace?.isActive() });
+      }
+      toast('导图保存位置已更新', 1600);
+    }
+  }
+
+  async function resetMindDir() {
+    const res = await window.api?.mindResetDir?.();
+    if (res && res.dir) {
+      mindDirInfo = { dir: res.dir, shortName: res.shortName, isCustomDir: false };
+      updateMindDirUI();
+      await refreshMindList();
+      toast('已恢复默认导图保存位置', 1600);
+    }
+  }
+
   async function openNote(id, skipSave) {
     if (window.MindSpace?.isActive()) window.MindSpace.finishEdit();
     if (!skipSave && S.saveTimer) await saveNow();
@@ -4338,7 +5207,6 @@
     await ensureDocFonts(S.doc);
     S.history = []; S.future = []; S.editH = {}; S.imgSel = null;
     renderAll();
-    if (window.MindSpace) window.MindSpace.syncDoc(true);
     scroller.scrollTop = 0;
     renderNoteList();
     Store.pref('lastNote', id);
@@ -4350,10 +5218,10 @@
     S.doc = C.newDoc(S.notes.map((n) => n.title), S.settings.margin);
     S.history = []; S.future = []; S.editH = {}; S.imgSel = null;
     renderAll();
-    if (window.MindSpace) window.MindSpace.syncDoc(true);
     await saveNow();
     scroller.scrollTop = 0;
     Store.pref('lastNote', S.doc.id);
+    await returnToHome();
     scheduleControllerSync();
   }
   function renderTitle() {
@@ -4383,6 +5251,7 @@
     if (exporting) return toast('正在生成文件，请稍候');
     if (window.MindSpace?.isActive()) window.MindSpace.finishEdit();
     const isMindOnly = mode === 'mind-pdf';
+    const curMind = activeMindMap();
     const baseOpts = mode === 'wechat' ? S.shareOpts : mode === 'images' ? S.imageOpts : S.exportOpts;
     const opts = isMindOnly
       ? {
@@ -4394,25 +5263,40 @@
         }
       : Object.assign({}, baseOpts, mode === 'wechat'
         ? {
-            includeMind: C.hasFullMindContent(S.doc?.mindMap),
+            includeMind: C.hasFullMindContent(curMind),
             mindWm: S.settings.mindWm && S.shareOpts.wm?.text?.trim()
               ? { on: true, text: S.shareOpts.wm.text, style: S.shareOpts.wm.style || 'corner' }
               : { on: false },
           }
         : {});
-    if (isMindOnly && !S.doc?.mindMap?.root) return toast('当前笔记暂无思维导图');
+    if (isMindOnly && !curMind) return toast('当前暂无思维导图');
     if (!isMindOnly && opts.format !== 'docx' && opts.wm?.on && !opts.wm.text?.trim()) return toast('请填写水印文字或关闭水印');
     document.activeElement?.blur();
     const doc = S.doc;
     exporting = true;
     try {
       await saveNow();
+      if (S.mindSaveTimer) await saveMindNow();
       if (S.doc !== doc) return;
       const assets = {};
-      if (!isMindOnly && opts.format !== 'docx') {
+      if (!isMindOnly) {
         for (const im of doc.images || []) if (S.assets[im.ref]) assets[im.ref] = S.assets[im.ref];
       }
-      const r = await Store.exportPDF(doc, assets, mode || 'dialog', opts);
+      // 构造导出快照并附带当前独立思维导图（仅用于生成竖版 PDF，万能分享绝不附带 .xmind 原文件）
+      const exportDoc = JSON.parse(JSON.stringify(doc));
+      exportDoc.mindMap = curMind ? JSON.parse(JSON.stringify(curMind)) : null;
+      if (isMindOnly && S.mindDoc && S.mindDoc.title) exportDoc.title = S.mindDoc.title;
+      if (!isMindOnly && S.layout) {
+        for (const it of exportDoc.items || []) {
+          const li = S.layout.items?.[it.id];
+          if (li && Number.isFinite(li.top)) it._exportY = li.top;
+        }
+        for (const im of exportDoc.images || []) {
+          const y = C.imageTop(S.layout, im);
+          if (Number.isFinite(y)) im._exportY = y;
+        }
+      }
+      const r = await Store.exportPDF(exportDoc, assets, mode || 'dialog', opts);
       if (r && !r.ok && !r.canceled) toast(r.msg || '导出失败');
       if (r?.ok && opts.format === 'png') toast('已导出图片文件夹，共 ' + r.files.length + ' 张');
       if (r?.ok && isMindOnly) toast('导图 PDF 已导出', 1600);
@@ -4429,6 +5313,10 @@
   let videoRenaming = null;
   let lastVideoClick = null;
   let recDirInfo = { dir: '', isCustomDir: false };
+  let audios = [];
+  let audioDirInfo = { dir: '', isCustomDir: false };
+  let recMode = '';
+  let activeAudioId = '';
   const recDotEl = $('#rec-dot');
 
   function fmtDur(sec) {
@@ -4443,9 +5331,9 @@
     return (b / (1024 * 1024)).toFixed(1) + ' MB';
   }
   function syncRecIndicator() {
+    // 取消主窗口左上角录制红灯呼吸灯，避免干扰学生答题注意力
     if (recDotEl) {
-      recDotEl.classList.toggle('recording', recState === 'recording');
-      recDotEl.classList.toggle('busy', recState === 'starting' || recState === 'saving');
+      recDotEl.classList.remove('recording', 'busy');
     }
     const recBtn = document.querySelector('#tools .tool[data-tool="action-record"]');
     if (recBtn) recBtn.classList.toggle('recording', recState === 'recording');
@@ -4474,6 +5362,18 @@
       renderVideoList();
     } catch { /* 忽略 */ }
   }
+  async function refreshAudioList() {
+    if (!window.api || !window.api.audioList) return;
+    try {
+      const [list, dirInfo] = await Promise.all([
+        window.api.audioList(),
+        window.api.audioGetDir ? window.api.audioGetDir() : Promise.resolve(audioDirInfo),
+      ]);
+      audios = Array.isArray(list) ? list : [];
+      if (dirInfo && dirInfo.dir) audioDirInfo = dirInfo;
+      scheduleControllerSync();
+    } catch { /* 忽略 */ }
+  }
   function renderVideoList() {
     if (videoRenaming) return;
     const box = $('#videolist');
@@ -4488,7 +5388,7 @@
       row.dataset.id = v.id;
       row.innerHTML = `<div class="t"></div><div class="d">${fmtDur(v.duration)} · ${fmtBytes(v.size)}</div><div class="vid-acts"><button class="vid-act rev" title="在访达中显示"><i class="ti ti-folder-open"></i></button><button class="vid-act del" title="删除视频"><i class="ti ti-trash"></i></button></div>`;
       row.querySelector('.t').textContent = v.displayName || v.name;
-      row.onclick = (e) => {
+      row.onclick = async (e) => {
         if (e.target.closest('.vid-act') || e.target.closest('.rn')) return;
         const now = performance.now(), lc = lastVideoClick;
         lastVideoClick = { id: v.id, t: now };
@@ -4497,7 +5397,15 @@
           startVideoRename(v.id);
           return;
         }
-        if (window.VideoPlayer) window.VideoPlayer.openItem(v);
+        if (window.VideoPlayer) {
+          surfaceSwitchDepth++;
+          try {
+            await closeOtherSurfaces('player');
+            window.VideoPlayer.openItem(v);
+          } finally {
+            surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+          }
+        }
       };
       row.querySelector('.rev').onclick = (e) => { e.stopPropagation(); window.api?.recReveal?.(v.id); };
       row.querySelector('.del').onclick = async (e) => {
@@ -4550,21 +5458,36 @@
     inp.addEventListener('blur', () => setTimeout(() => finish(false), 0));
   }
   function switchSidebarTab(tab) {
-    sidebarTab = tab === 'videos' ? 'videos' : 'notes';
+    sidebarTab = (tab === 'minds' || tab === 'videos' || tab === 'transcripts') ? tab : 'notes';
     document.querySelectorAll('.sb-tab').forEach((b) => {
       const on = b.dataset.sb === sidebarTab;
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    const notePane = $('#notepane'), videoPane = $('#videopane');
+    const mindPane = $('#mindpane'), notePane = $('#notepane'), videoPane = $('#videopane');
+    if (mindPane) mindPane.hidden = sidebarTab !== 'minds';
     if (notePane) notePane.hidden = sidebarTab !== 'notes';
     if (videoPane) videoPane.hidden = sidebarTab !== 'videos';
+    if (sidebarTab === 'minds') refreshMindList();
+    if (sidebarTab === 'notes') refreshNotesList();
     if (sidebarTab === 'videos') refreshVideoList();
+    if (sidebarTab === 'transcripts') refreshAudioList();
     scheduleControllerSync();
   }
   document.querySelectorAll('.sb-tab').forEach((b) => {
     b.onclick = () => switchSidebarTab(b.dataset.sb);
   });
+  if ($('#btn-new-mind')) $('#btn-new-mind').onclick = () => newMindDoc();
+  if ($('#btn-import-mind')) $('#btn-import-mind').onclick = () => importMindFiles();
+  if ($('#btn-mind-refresh')) $('#btn-mind-refresh').onclick = () => refreshMindList();
+  if ($('#btn-mind-dir')) $('#btn-mind-dir').onclick = () => chooseMindDir();
+  if ($('#btn-mind-open')) $('#btn-mind-open').onclick = () => window.api?.mindReveal?.();
+  if ($('#btn-mind-reset')) $('#btn-mind-reset').onclick = () => resetMindDir();
+  if ($('#btn-note-refresh')) $('#btn-note-refresh').onclick = () => refreshNotesList();
+  if ($('#btn-note-dir')) $('#btn-note-dir').onclick = () => chooseNotesDir();
+  if ($('#btn-note-open')) $('#btn-note-open').onclick = () => window.api?.notesReveal?.();
+  if ($('#btn-note-reset')) $('#btn-note-reset').onclick = () => resetNotesDir();
+  if ($('#btn-vid-refresh')) $('#btn-vid-refresh').onclick = () => refreshVideoList();
   if ($('#btn-vid-dir')) {
     $('#btn-vid-dir').onclick = async () => {
       const res = await window.api?.recChooseDir?.();
@@ -4592,6 +5515,7 @@
     if (recState === 'recording') {
       recState = 'saving';
       syncRecIndicator();
+      scheduleControllerSync();
       const res = await window.api.recStop();
       if (res && !res.ok && res.error) toast(res.error, 3500);
       if (res && res.ok && res.item && window.VideoPlayer) window.VideoPlayer.warmCache(res.item);
@@ -4599,23 +5523,42 @@
     }
     recState = 'starting';
     syncRecIndicator();
-    const res = await window.api.recStart();
+    scheduleControllerSync();
+    const res = await window.api.recStart({ noteId: S.doc ? S.doc.id : '' });
     if (res && !res.ok) {
       recState = 'idle';
       syncRecIndicator();
+      scheduleControllerSync();
       if (res.code === 'PERMISSION_DENIED') {
         toast('请在系统设置中允许 NotePro-Next「录屏与系统录音」', 4500);
         window.api.recOpenPermission?.();
       } else {
-        toast(res.error || '未能启动视频采集', 3500);
+        toast(res.error || '未能启动录制', 3500);
       }
     }
   }
   async function openPlayerAction() {
-    closeSettings(); closeToolManager(); closeExport(); closeKeys();
     if (!window.VideoPlayer) return;
-    const res = await window.VideoPlayer.toggleLatest();
-    if (res && !res.ok && res.empty) toast('暂无已采集的视频');
+    if (window.VideoPlayer.active()) {
+      if (Laser.isOverlay()) Laser.setOverlay(false);
+      boardMode = false;
+      window.VideoPlayer.close?.();
+      handleSecondarySurfaceClosed();
+      scheduleControllerSync();
+      return;
+    }
+    surfaceSwitchDepth++;
+    try {
+      const res = await window.VideoPlayer.toggleLatest();
+      if (res && !res.ok && res.empty) {
+        toast('暂无已采集的视频');
+        return;
+      }
+      await closeOtherSurfaces('player');
+    } finally {
+      surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+    }
+    scheduleControllerSync();
   }
   let fetchingMeetingLink = false;
   async function fetchMeetingLinkAction() {
@@ -4647,15 +5590,23 @@
     window.api.onRecState((payload) => {
       if (!payload) return;
       if (payload.state) recState = payload.state;
+      if (payload.mode !== undefined) recMode = payload.mode || '';
+      if (payload.activeAudioId !== undefined) activeAudioId = payload.activeAudioId || '';
       if (payload.dir) recDirInfo = { dir: payload.dir, isCustomDir: !!payload.isCustomDir };
+      if (payload.audioDir) audioDirInfo = { dir: payload.audioDir, isCustomDir: !!payload.isCustomAudioDir };
       syncRecIndicator();
       updateRecDirUI();
       if (payload.latest && window.VideoPlayer) window.VideoPlayer.warmCache(payload.latest);
       if (payload.event === 'stopped' || payload.event === 'list-changed' || payload.event === 'dir-changed') {
         refreshVideoList();
+        refreshAudioList();
         if (!payload.latest && window.api.recLatest && window.VideoPlayer) {
           window.api.recLatest().then((latest) => window.VideoPlayer.warmCache(latest)).catch(() => {});
         }
+      } else if (payload.event === 'audio-list-changed' || payload.event === 'audio-dir-changed') {
+        refreshAudioList();
+      } else {
+        scheduleControllerSync();
       }
       if (payload.event === 'stopped' && payload.error) toast(payload.error, 3500);
     });
@@ -4666,12 +5617,17 @@
   async function toggleSidebarAction(force) {
     if (window.api?.toggleExternalSidebar) {
       try {
-        const res = await window.api.toggleExternalSidebar(force);
+        // 恢复工具栏与快捷键切换收起/展开独立外置侧边栏控制器
+        const arg = typeof force === 'boolean' ? force : undefined;
+        const res = await window.api.toggleExternalSidebar(arg);
         if (res && res.external) {
           // 伴生外置左侧侧边栏已接管：确保主窗口内部侧边栏收起防腾讯会议采屏
           $('#sidebar').classList.remove('open');
           Store.pref('sidebar', false);
+          refreshMindList();
+          refreshNotesList();
           refreshVideoList();
+          refreshAudioList();
           scheduleControllerSync();
           return;
         }
@@ -4786,11 +5742,13 @@
     $('#topbar').appendChild(setEl);
   }
   if ($('#btn-more')) $('#btn-more').onclick = (e) => { e.stopPropagation(); openSettings(); };
-  // 重启软件：先把当前笔记存好，再整个退出、自动重新打开（改了代码后用）
+  // 重启软件：先把当前笔记和导图存好，再整个退出、自动重新打开（改了代码后用）
   function relaunchApp() {
+    try { if (window.MindSpace?.isActive()) window.MindSpace.finishEdit(); } catch (err) { /* 忽略 */ }
     try { if (S.mind && S.mind.editing) finishMindEdit(); } catch (err) { /* 忽略 */ }
     try { if (S.editNote) finishNoteEdit(); } catch (err) { /* 忽略 */ }
     try { if (window.api && window.api.saveSync) window.api.saveSync(S.doc); } catch (err) { /* 忽略 */ }
+    try { if (S.mindDoc && window.api && window.api.mindSaveSync) window.api.mindSaveSync(S.mindDoc); } catch (err) { /* 忽略 */ }
     if (window.api && window.api.relaunch) {
       window.api.relaunch();
       // 2 秒后还在：说明后台是很旧的版本，不认识重启，只能手动退出一次
@@ -4799,44 +5757,11 @@
   }
   document.addEventListener('pointerdown', (e) => { if (setEl && !setEl.contains(e.target) && !e.target.closest('#btn-more')) closeSettings(); }, true);
 
-  // 专注模式：收起顶栏，留一个可拖动的悬浮按钮
-  const zenBtn = $('#zenbtn');
-  function renderZenBtn() {
-    const t = S.tool==='sketch' ? sketchTool : TOOLS.find((x) => x.id === S.tool) || TOOLS[0];
-    const cfg = S.cfg[t.id];
-    zenBtn.innerHTML = `<i class="ti ${t.icon}"></i>` + (cfg && cfg.c ? `<span class="bar" style="background:${HL_TOOLS.includes(t.id) ? hlColor(t.id) : cfg.c}"></span>` : '');
-    const pos = Store.pref('zenPos') || { x: innerWidth - 80, y: 24 };
-    zenBtn.style.left = Math.max(4, Math.min(innerWidth - 50, pos.x)) + 'px';
-    zenBtn.style.top = Math.max(4, Math.min(innerHeight - 50, pos.y)) + 'px';
+  // 禅模式已取消：保留空方法防外部旧引用，并清除历史残留状态
+  function setZen() {
+    document.body.classList.remove('zen');
+    if (Store.pref('zen')) Store.pref('zen', false);
   }
-  function setZen(on) {
-    noteDrawer.hide();
-    document.body.classList.toggle('zen', on);
-    Store.pref('zen', on);
-    closeSettings();
-    if (on) renderZenBtn();
-  }
-  zenBtn.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    zenBtn.setPointerCapture(e.pointerId);
-    const r = zenBtn.getBoundingClientRect();
-    const ox = e.clientX - r.left, oy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY;
-    let moved = false;
-    const mv = (ev) => {
-      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
-      moved = true;
-      zenBtn.style.left = Math.max(4, Math.min(innerWidth - 50, ev.clientX - ox)) + 'px';
-      zenBtn.style.top = Math.max(4, Math.min(innerHeight - 50, ev.clientY - oy)) + 'px';
-    };
-    const up = () => {
-      zenBtn.removeEventListener('pointermove', mv);
-      zenBtn.removeEventListener('pointerup', up);
-      if (moved) Store.pref('zenPos', { x: parseFloat(zenBtn.style.left), y: parseFloat(zenBtn.style.top) });
-      else setZen(false);
-    };
-    zenBtn.addEventListener('pointermove', mv);
-    zenBtn.addEventListener('pointerup', up);
-  });
   // 旧版共用一个配置。迁移时保留原快捷分享，逐页图片独立记忆。
   const legacyExport = Store.pref('exportOpts') || {};
   const original = { format:'pdf', ratio:'a4', ...legacyExport,
@@ -4866,11 +5791,13 @@
       const o = S.exportOpts;
       const seg = (name, items, cur) => `<div class="seg" data-k="${name}">${items.map(([v, t]) => `<button data-v="${v}" class="${cur === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
       const word = o.format === 'docx';
-      const mindFmt = o.format === 'mind-pdf';
+      const mindFmt = o.format === 'mind-pdf' || o.format === 'mind-md' || o.format === 'mind-xmind';
       expEl.innerHTML = `
-        <div class="row">格式 ${seg('format', [['png', '逐页图片'], ['pdf', 'PDF'], ['docx', 'Word'], ['mind-pdf', '导图PDF']], o.format)}</div>
+        <div class="row">格式 ${seg('format', [['png', '逐页图片'], ['pdf', 'PDF'], ['docx', 'Word'], ['mind-pdf', '导图PDF'], ['mind-md', '导图MD'], ['mind-xmind', 'XMind']], o.format)}</div>
         ${o.format === 'png' ? '<div class="sub">按笔记名新建文件夹，每页一张 PNG，按页码排序</div>' : ''}
-        ${mindFmt ? '<div class="sub">单页自适应竖版高清矢量导图 PDF，默认无水印</div><div class="row">水印 <button class="switch' + (S.settings.mindWm ? ' on' : '') + '"></button></div>' : ''}
+        ${o.format === 'mind-pdf' ? '<div class="sub">单页自适应竖版高清矢量导图 PDF，默认无水印</div><div class="row">水印 <button class="switch' + (S.settings.mindWm ? ' on' : '') + '"></button></div>' : ''}
+        ${o.format === 'mind-md' ? '<div class="sub">导出标准多级 Markdown (.md)，适合直接发给 AI 工具整理与分析</div>' : ''}
+        ${o.format === 'mind-xmind' ? '<div class="sub">另存为官方 XMind 兼容的标准 .xmind 文件</div>' : ''}
         ${word ? '<div class="sub">Word 只导出文字（保留字号、颜色、高亮、加粗、下划线），批注变成 Word 批注</div>' : mindFmt ? '' : `
         <div class="row">页面 ${seg('ratio', [['a4', 'A4'], ['34', '3:4']], o.ratio)}</div>
         <div class="row">水印 <button class="switch${o.wm.on ? ' on' : ''}"></button></div>
@@ -4889,7 +5816,7 @@
       }));
       const sw = expEl.querySelector('.switch');
       if (sw) sw.onclick = () => {
-        if (mindFmt) { S.settings.mindWm = !S.settings.mindWm; saveSettings(); draw(); }
+        if (o.format === 'mind-pdf') { S.settings.mindWm = !S.settings.mindWm; saveSettings(); draw(); }
         else { o.wm.on = !o.wm.on; saveExportOpts(); draw(); }
       };
       const tx = expEl.querySelector('.wmtext');
@@ -4897,9 +5824,13 @@
       if (tx) tx.oninput = () => { o.wm.text = tx.value; saveExportOpts(); };
       const go = expEl.querySelector('.expgo');
       if (o.format === 'png') go.textContent = '导出图片文件夹';
-      else if (mindFmt) go.textContent = '导出导图 PDF';
+      else if (o.format === 'mind-pdf') go.textContent = '导出导图 PDF';
+      else if (o.format === 'mind-md') go.textContent = '导出 Markdown (.md)';
+      else if (o.format === 'mind-xmind') go.textContent = '另存为 XMind (.xmind)';
       go.onclick = () => {
-        if (mindFmt) { closeExport(); exportPDF('mind-pdf'); return; }
+        if (o.format === 'mind-pdf') { closeExport(); exportPDF('mind-pdf'); return; }
+        if (o.format === 'mind-md') { closeExport(); exportMindMarkdown(); return; }
+        if (o.format === 'mind-xmind') { closeExport(); exportMindXmind(); return; }
         if (tx && !tx.value.trim()) { tx.focus(); toast('请填写水印文字或关闭水印'); return; }
         closeExport(); exportPDF('dialog');
       };
@@ -4924,7 +5855,7 @@
   };
 
 
-  /* ---------- 快捷键：一张表管所有常用快捷键，可在“快捷键设置”里改 ---------- */
+  /* ---------- 快捷键：一张表管所有常用快捷键，可在“杂项与设置”里改 ---------- */
   var SHORTCUTS = [
     { g: '工具', id: 'tool:pen1', label: '钢笔', def: '' },
     { g: '工具', id: 'tool:exam', label: '考场场景', def: '' },
@@ -4937,30 +5868,42 @@
     { g: '工具', id: 'tool:text', label: '文本', def: '' },
     { g: '工具', id: 'tool:anno', label: '标注', def: '' },
     { g: '工具', id: 'tool:straight', label: '拉直笔', def: '' },
-    { g: '工具', id: 'toggleMindSpace', label: '切换思维导图空间', def: 'Mod+`' },
-    { g: '工具', id: 'toggleSketch', label: '手绘画板（封存）', def: '' },
-    { g: '工具', id: 'insertMind', label: '插入页内导图块（封存）', def: '' },
-    { g: '工具', id: 'toggleRecord', label: '视频采集（开始/停止）', def: '' },
-    { g: '工具', id: 'openPlayer', label: '视频播放器', def: '' },
-    { g: '工具', id: 'lastTool', label: '上一个工具', def: 'Mod+0' },
+    { g: '工具', id: 'toggleSketch', label: '手绘画板（封存）', def: '', archived: true },
+    { g: '工具', id: 'insertMind', label: '插入页内导图块（封存）', def: '', archived: true },
+    { g: '界面', id: 'returnHome', label: '返回思维导图', def: '' },
+    { g: '界面', id: 'toggleMindSpace', label: '切换上课白板', def: '' },
+    { g: '界面', id: 'toggleExam', label: '切换考场场景', def: 'Shift+Mod+E' },
+    { g: '界面', id: 'toggleBrowser', label: '浏览器', def: 'Shift+Mod+B' },
+    { g: '界面', id: 'pdfLibrary', label: 'PDF 资料库', def: 'Mod+O' },
+    { g: '界面', id: 'openPlayer', label: '视频播放器', def: '' },
+    { g: '界面', id: 'toggleRecord', label: '视频采集（开始/停止）', def: '' },
+    { g: '界面', id: 'toggleLaser', label: '镭射开关（全局）', def: 'Alt+L' },
+    { g: '界面', id: 'toggleSidebar', label: '侧边栏（笔记列表）', def: 'Alt+Mod+S' },
+    { g: '界面', id: 'toggleTimer', label: '显示/隐藏计时器', def: 'Alt+Mod+T' },
+    { g: '界面', id: 'toggleQuestions', label: '显示/隐藏题本', def: '' },
+    { g: '界面', id: 'lastTool', label: '上一个工具', def: 'Mod+0' },
+    { g: '计时', id: 'timerToggleStart', label: '计时开始/暂停', def: '' },
+    { g: '计时', id: 'timerReset', label: '计时归零', def: '' },
+    { g: '计时', id: 'timerToggleMode', label: '切换倒计时/正计时', def: '' },
+    { g: '计时', id: 'timerLap', label: '计时分圈', def: '' },
+    { g: '计时', id: 'timerCopyLaps', label: '复制分段计时', def: '' },
+    { g: '计时', id: 'timerEdit', label: '计时设置时间', def: '' },
     { g: '笔记', id: 'newNote', label: '新建笔记', def: 'Mod+N' },
-    { g: '笔记', id: 'pdfLibrary', label: 'PDF 资料库', def: 'Mod+O' },
-    { g: '笔记', id: 'exportImages', label: '导出图片文件夹', def: 'Mod+P' },
-    { g: '笔记', id: 'sendWechat', label: '课后分享（PDF+Word+导图）', def: '' },
+    { g: '笔记', id: 'insertPdfBoard', label: '插入 PDF 到白板内页', def: '' },
+    { g: '笔记', id: 'sendWechat', label: '课后分享（PDF+Word+导图+录音TXT+视频）', def: '' },
     { g: '笔记', id: 'pasteMeetingLink', label: '粘贴会议链接（全局）', def: 'Ctrl+V' },
     { g: '笔记', id: 'exportMindPDF', label: '导出导图竖版 PDF', def: '' },
+    { g: '笔记', id: 'exportImages', label: '导出图片文件夹', def: 'Mod+P' },
     { g: '笔记', id: 'exportPDF', label: '导出（按上次的设置）', def: 'Shift+Mod+P' },
     { g: '笔记', id: 'lockBlock', label: '锁定文字块', def: 'Mod+L' },
     { g: '笔记', id: 'undo', label: '撤销', def: 'Mod+Z' },
     { g: '笔记', id: 'redo', label: '重做', def: 'Shift+Mod+Z' },
     { g: '显示', id: 'zoomIn', label: '放大', def: 'Mod+=' },
     { g: '显示', id: 'zoomOut', label: '缩小', def: 'Mod+-' },
-    { g: '显示', id: 'zoomFit', label: '适合宽度', def: 'Alt+Mod+0' },
-    { g: '显示', id: 'toggleZen', label: '专注模式', def: 'Mod+F' },
+    { g: '显示', id: 'zoomFit', label: '适应居中 / 适合宽度', def: 'Alt+Mod+0' },
     { g: '显示', id: 'toggleCount', label: '字数统计', def: 'Shift+Mod+C' },
-    { g: '显示', id: 'toggleSidebar', label: '笔记列表', def: 'Alt+Mod+S' },
-    { g: '显示', id: 'toggleTimer', label: '计时器', def: 'Alt+Mod+T' },
-    { g: '软件', id: 'switchXmind', label: '外部 XMind', def: '' },
+    { g: '软件', id: 'importFonts', label: '导入字体', def: '' },
+    { g: '软件', id: 'switchXmind', label: '外部 XMind（全局）', def: '' },
     { g: '软件', id: 'relaunch', label: '重启软件', def: 'Mod+R' },
     { g: '软件', id: 'reload', label: '刷新页面', def: 'Shift+Mod+R' },
   ];
@@ -4980,11 +5923,17 @@
       Store.pref('keys',KEYS);
       Store.pref('imageFolderShortcutV1',true);
     }
-    // 2.18 迁移：释放原外部 XMind 占用的 Mod+` 给内置全屏思维导图空间
+    // 2.18 迁移：释放原外部 XMind 占用的 Mod+`
     if (!Store.pref('mindSpaceShortcutV218')) {
       if (KEYS.switchXmind === 'Mod+`') delete KEYS.switchXmind;
       Store.pref('keys', KEYS);
       Store.pref('mindSpaceShortcutV218', 1);
+    }
+    // 2.51 迁移：彻底取消默认 Mod+`（⌘`）快捷键，避免占用 macOS 窗口切换
+    if (!Store.pref('clearCmdBackquoteV251')) {
+      if (KEYS.toggleMindSpace === 'Mod+`') delete KEYS.toggleMindSpace;
+      Store.pref('keys', KEYS);
+      Store.pref('clearCmdBackquoteV251', 1);
     }
   }
   function saveKeys() { Store.pref('keys', KEYS); syncKeys(); }
@@ -5042,19 +5991,12 @@
     if (keysEl) { closeKeys(); return; }
     keysEl = el('div', 'keyspanel');
     const draw = () => {
-      const groups = [...new Set(SHORTCUTS.map((x) => x.g))];
-      keysEl.innerHTML = `<div class="kp-head"><b>快捷键</b><span class="kp-tip">点右边的按键框，再按新的组合；Delete 清空，Esc 取消</span><button class="kp-x" title="关闭"><i class="ti ti-x"></i></button></div>
-        <div class="kp-body">${groups.map((g) => `<div class="kp-g">${g}</div>` + SHORTCUTS.filter((x) => x.g === g).map((x) => {
+      const visibleShortcuts = SHORTCUTS.filter((x) => !x.id.startsWith('tool:') && !x.archived);
+      const groups = [...new Set(visibleShortcuts.map((x) => x.g))];
+      keysEl.innerHTML = `<div class="kp-head"><b>快捷键设置（不含工具栏）</b><span class="kp-tip">点右边的按键框，再按新的组合；Delete 清空，Esc 取消</span><button class="kp-x" title="关闭"><i class="ti ti-x"></i></button></div>
+        <div class="kp-body">${groups.map((g) => `<div class="kp-g">${g}</div>` + visibleShortcuts.filter((x) => x.g === g).map((x) => {
           const c = keyOf(x.id), changed = c !== x.def;
-          if (x.id.startsWith('tool:')) {
-            const tid = x.id.slice(5);
-            const k = toolKbd(tid);
-            const inBar = TOOLS.some((t) => t.id === tid);
-            const inFixed = FIXED_TOOLS.some((t) => t.id === tid);
-            const txt = k ? '直接按 ' + k + ' · 跟随位置' : (inBar ? '未设按键（点底部键帽录入）' : (inFixed ? '固定槽（无快捷键）' : '已从工具栏隐藏'));
-            return `<div class="kp-row"><span>${x.label}</span><span class="kp-follow">${txt}</span></div>`;
-          }
-          return `<div class="kp-row"><span>${x.label}</span><span class="kp-r">${changed ? `<button class="kp-reset" data-id="${x.id}" title="恢复默认 ${comboLabel(x.def)}"><i class="ti ti-arrow-back-up"></i></button>` : ''}<button class="kp-key${recording === x.id ? ' rec' : ''}${c ? '' : ' none'}" data-id="${x.id}">${recording === x.id ? '按下新快捷键…' : (comboLabel(c) || '无')}</button></span></div>`;
+          return `<div class="kp-row"><span>${x.label}</span><span class="kp-r">${changed ? `<button class="kp-reset" data-id="${x.id}" title="恢复默认 ${comboLabel(x.def) || '无'}"><i class="ti ti-arrow-back-up"></i></button>` : ''}<button class="kp-key${recording === x.id ? ' rec' : ''}${c ? '' : ' none'}" data-id="${x.id}">${recording === x.id ? '按下新快捷键…' : (comboLabel(c) || '无')}</button></span></div>`;
         }).join('')).join('')}</div>
         <div class="kp-foot"><button class="kp-all">全部恢复默认</button></div>`;
       keysEl.querySelector('.kp-x').onclick = closeKeys;
@@ -5088,12 +6030,31 @@
   }, true);
   document.addEventListener('pointerdown', (e) => { if (keysEl && !keysEl.contains(e.target) && !e.target.closest('#btn-more') && !e.target.closest('.setmenu')) closeKeys(); }, true);
 
-  function toggleMindSpaceAction() {
-    closeSettings(); closeToolManager(); closeExport(); closeKeys();
-    if (S.editNote) finishNoteEdit();
-    if (S.mind && S.mind.editing) finishMindEdit();
-    if (activeEditor()) { activeEditor().blur(); flushTyping(); }
-    if (window.MindSpace) window.MindSpace.toggle();
+  async function toggleMindSpaceAction() {
+    if (isBoardActive()) {
+      await returnToHome();
+      return;
+    }
+    await openBoardSurface();
+  }
+
+  async function toggleBrowserAction() {
+    if (!window.IncognitoBrowser) return;
+    if (window.IncognitoBrowser.active()) {
+      if (Laser.isOverlay()) Laser.setOverlay(false);
+      boardMode = false;
+      await window.IncognitoBrowser.close();
+      handleSecondarySurfaceClosed();
+      scheduleControllerSync();
+      return;
+    }
+    surfaceSwitchDepth++;
+    try {
+      await closeOtherSurfaces('browser');
+      await window.IncognitoBrowser.open();
+    } finally {
+      surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+    }
     scheduleControllerSync();
   }
 
@@ -5112,14 +6073,23 @@
       keysEl._draw();
       return true;
     }
+    if (Laser.isOverlay()) {
+      Laser.setOverlay(false);
+      scheduleControllerSync();
+      return true;
+    }
+    if (window.IncognitoBrowser?.active?.()) {
+      return !!window.IncognitoBrowser.handleEscape?.();
+    }
     if (window.VideoPlayer?.active()) {
       return !!window.VideoPlayer.handleEscape?.();
     }
     if (window.PdfPreview?.active()) {
       return !!window.PdfPreview.handleEscape?.();
     }
-    if (window.MindSpace?.isActive()) {
-      return !!window.MindSpace.handleEscape?.();
+    if (window.Timer?.isEditing?.()) {
+      window.Timer.endEdit(false);
+      return true;
     }
     if (window.ExamScene?.isActive()) {
       return !!window.ExamScene.handleEscape?.(e);
@@ -5136,6 +6106,25 @@
       if (cancelBtn) cancelBtn.click();
       else modalRoot.innerHTML = '';
       return true;
+    }
+    // 主界面（思维导图）：按 ESC 只清内部状态（退出编辑 / 取消选中 / 关独立浮窗），永不退出导图
+    if (window.MindSpace?.isActive()) {
+      if (window.MindSpace.handleEscape?.()) return true;
+      const target = (e && e.target) || document.activeElement;
+      const typing = !!(target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.isContentEditable) && !(target.classList && target.classList.contains('armed')));
+      if (typing) {
+        const inQuestions = !!(target.closest && target.closest('#fp-questions'));
+        try { target.blur(); } catch {}
+        if (inQuestions && window.Float?.isVisible('questions') && !window.ExamScene?.isActive()) {
+          window.Float.hide('questions');
+        }
+        return true;
+      }
+      if (window.Float) {
+        if (window.Float.isVisible('questions')) { window.Float.hide('questions'); return true; }
+        if (window.Float.isVisible('timer')) { window.Float.hide('timer'); return true; }
+      }
+      return false;
     }
     if (S.tool === 'sketch') {
       if (act?.cancel) { act.cancel(); act = null; return true; }
@@ -5168,48 +6157,212 @@
       if (window.Float.isVisible('questions')) { window.Float.hide('questions'); return true; }
       if (window.Float.isVisible('timer')) { window.Float.hide('timer'); return true; }
     }
-    if ($('#sidebar')?.classList.contains('open')) {
-      $('#sidebar').classList.remove('open');
-      Store.pref('sidebar', false);
+    if (!hasOverlaySurface() && S.tool === 'laser') {
+      toggleLaserAction(false);
       return true;
     }
-    if (externalSidebarOpen && window.api?.toggleExternalSidebar) {
-      window.api.toggleExternalSidebar(false).catch(() => {});
+    // 上课白板（批改界面）在内部状态全部清理完毕后，按 ESC 返回思维导图主界面
+    if (isBoardActive() && S.doc && window.MindSpace) {
+      returnToHome();
       return true;
     }
     return false;
   }
 
+  function matchLaserSlotKey(e) {
+    if (!e || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (/^Key[A-Z]$/.test(e.code) && e.shiftKey) return false;
+    const code = laserSlotCode();
+    return !!(code && e.code === code);
+  }
+
+  function handleLaserKeydown(e, forceTyping) {
+    if (!e || e.isComposing) return false;
+    if (keysEl && recording) return false;
+    const sc = findShortcut(comboOf(e));
+    if (sc && sc.id === 'toggleLaser') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) toggleLaserAction();
+      return true;
+    }
+    if (Laser.isOverlay()) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) {
+          Laser.setOverlay(false);
+          scheduleControllerSync();
+        }
+        return true;
+      }
+      if (matchLaserSlotKey(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) toggleLaserAction(false);
+        return true;
+      }
+      return false;
+    }
+    if (window.Timer?.isEditing?.()) return false;
+    if (!matchLaserSlotKey(e)) return false;
+    const target = e.target;
+    const typing = typeof forceTyping === 'boolean'
+      ? forceTyping
+      : !!(target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.isContentEditable) && !(target.classList && target.classList.contains('armed')));
+    if (typing) return false;
+    // 思维导图选中节点处于待输入态时，放行单键给节点打字，避免与中文输入冲突；未选中节点或全局组合键可直接触发
+    if (window.MindSpace?.isActive?.()) {
+      const msArmed = !!(target && target.classList && target.classList.contains('fmn'));
+      if (msArmed || (window.MindSpace.getState().selCount > 0)) return false;
+    }
+    if (window.VideoPlayer?.active?.() && target && target.closest && target.closest('.vp-txt.editing')) {
+      return false;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) toggleLaserAction();
+    return true;
+  }
+
+  // 在任何界面下都允许直接切换/调出的全局组合快捷键集合
+  const GLOBAL_SURFACE_SHORTCUTS = new Set([
+    'returnHome', 'toggleLaser', 'toggleExam', 'toggleMindSpace', 'toggleBrowser',
+    'openPlayer', 'pdfLibrary', 'toggleRecord', 'toggleSidebar',
+    'toggleTimer', 'toggleQuestions',
+    'timerToggleStart', 'timerReset', 'timerToggleMode', 'timerLap', 'timerCopyLaps', 'timerEdit',
+    'insertPdfBoard', 'newNote', 'sendWechat', 'exportMindPDF', 'exportPDF', 'exportImages', 'importFonts',
+    'pasteMeetingLink', 'relaunch', 'reload',
+  ]);
+
+  function handleSurfaceKeydown(e, forceTyping) {
+    if (!e || e.isComposing) return false;
+    if (keysEl && recording) return false;
+    // 1) 优先处理镭射全局开关与覆盖态 Esc / 槽位单键
+    if (handleLaserKeydown(e, forceTyping)) return true;
+
+    // 2) 全界面组合快捷键（无论当前在考场、题本输入框、导图、视频、PDF、浏览器或白板，均可直接调出/切换）
+    const sc = findShortcut(comboOf(e));
+    if (sc && GLOBAL_SURFACE_SHORTCUTS.has(sc.id)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) runShortcut(sc);
+      return true;
+    }
+
+    // 3) 非白板覆盖界面（考场场景 / 视频播放器 / PDF 资料库 / 思维导图 / 浏览器顶部栏）下的槽位单键直达
+    if (!hasOverlaySurface()) return false;
+    if (window.Timer?.isEditing?.()) return false;
+    const target = e.target;
+    const typing = typeof forceTyping === 'boolean'
+      ? forceTyping
+      : !!(target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.isContentEditable) && !(target.classList && target.classList.contains('armed')));
+    if (typing) return false;
+    if (window.MindSpace?.isActive?.()) {
+      const msArmed = !!(target && target.classList && target.classList.contains('fmn'));
+      if (msArmed || (window.MindSpace.getState().selCount > 0)) return false;
+    }
+    if (window.VideoPlayer?.active?.() && target && target.closest && target.closest('.vp-txt.editing')) {
+      return false;
+    }
+    const toolPos = matchToolSlotIndex(e);
+    if (toolPos < 0 || !TOOLS[toolPos]) return false;
+    const item = TOOLS[toolPos];
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) activateToolbarItem(item);
+    return true;
+  }
+
+  // 在最高捕获阶段优先拦截全界面快捷键与镭射覆盖态按键，彻底打破考场/导图/视频/PDF/浏览器的切换壁垒
+  window.addEventListener('keydown', (e) => {
+    handleSurfaceKeydown(e);
+  }, true);
+
   function doAction(a, arg) {
-    if (window.VideoPlayer?.active()) {
-      if (a === 'openPlayer') return openPlayerAction();
-      if (a === 'toggleRecord') return toggleRecord();
-      if (a === 'toggleSidebar') return toggleSidebarAction();
+    if (a === 'toggleLaser') return toggleLaserAction(typeof arg === 'boolean' ? arg : undefined);
+    if (a === 'tool' && arg === 'laser') return toggleLaserAction();
+    if (a === 'toggleExam' || (a === 'tool' && arg === 'exam')) return toggleExamAction();
+    if (a === 'toggleMindSpace' || a === 'toggleBoard') return toggleMindSpaceAction();
+    if (a === 'returnHome') return returnToHome();
+    if (a === 'toggleBrowser') return toggleBrowserAction();
+    if (a === 'openPlayer') return openPlayerAction();
+    if (a === 'pdfLibrary') return togglePdfLibraryAction();
+    if (a === 'toggleRecord') return toggleRecord();
+    if (a === 'toggleSidebar') return toggleSidebarAction();
+    if (a === 'timerToggleStart') {
+      if (window.Float && !window.Float.isVisible('timer')) window.Float.show('timer');
+      window.Timer?.toggleStart();
+      scheduleControllerSync();
       return;
     }
-    if (window.PdfPreview?.active()) {
-      if (a === 'toggleSidebar') return toggleSidebarAction();
-      if (a === 'toggleRecord') return toggleRecord();
-      return window.PdfPreview.action(a);
+    if (a === 'timerReset') {
+      if (window.Float && !window.Float.isVisible('timer')) window.Float.show('timer');
+      window.Timer?.reset();
+      scheduleControllerSync();
+      return;
     }
-    if (a === 'toggleRecord') return toggleRecord();
-    if (a === 'openPlayer') return openPlayerAction();
+    if (a === 'timerToggleMode') {
+      if (window.Float && !window.Float.isVisible('timer')) window.Float.show('timer');
+      window.Timer?.toggleMode();
+      scheduleControllerSync();
+      return;
+    }
+    if (a === 'timerLap') {
+      if (window.Float && !window.Float.isVisible('timer')) window.Float.show('timer');
+      window.Timer?.lap();
+      scheduleControllerSync();
+      return;
+    }
+    if (a === 'timerCopyLaps') {
+      Promise.resolve(window.Timer?.copyLapsText?.()).then((res) => {
+        if (res && res.ok && res.count > 0) {
+          toast(`已复制 ${res.count} 条分段计时，可 ⌘V 粘贴到白板或微信`, 2000);
+        } else {
+          toast('暂无分段计时记录', 1500);
+        }
+      });
+      return;
+    }
+    if (a === 'timerEdit') {
+      if (window.Float && !window.Float.isVisible('timer')) window.Float.show('timer');
+      window.Timer?.toggleEdit({ fromRemote: true });
+      scheduleControllerSync();
+      return;
+    }
     if (a === 'fetchMeetingLink' || a === 'pasteMeetingLink') {
       if (window.api?.pasteMeetingLink) return window.api.pasteMeetingLink();
       return fetchMeetingLinkAction();
     }
-    if (a === 'toggleMindSpace') return toggleMindSpaceAction();
+    if (a === 'newMind') { closeExport(); closeSettings(); return newMindDoc(); }
+    if (a === 'importMind') { closeExport(); closeSettings(); return importMindFiles(); }
+    if (a === 'exportMindMd') { closeExport(); closeSettings(); return exportMindMarkdown(); }
+    if (a === 'exportMindXmind') { closeExport(); closeSettings(); return exportMindXmind(); }
     if (a === 'exportMindPDF') { closeExport(); closeSettings(); return exportPDF('mind-pdf'); }
     if (a === 'openController') { window.api?.openController?.(); return; }
-    if (a === 'pdfLibrary') {
-      closeSettings(); closeToolManager(); closeExport(); closeKeys();
-      if (!window.api?.pdfList) return toast('请重启桌面版以使用 PDF 资料库');
-      return window.PdfPreview.open();
+    if (a === 'relaunch') return relaunchApp();
+    if (a === 'reload') return location.reload();
+    if (a === 'switchXmind') { if (window.api && window.api.openXmind) window.api.openXmind(); return; }
+    if (a === 'tool') return setTool(arg);
+    if (a === 'insertPdfBoard') {
+      closeOtherSurfaces('board');
+      return insertPdfFiles();
+    }
+    if (window.IncognitoBrowser?.active?.()) {
+      if (a === 'zoomIn') return window.IncognitoBrowser.zoom('in');
+      if (a === 'zoomOut') return window.IncognitoBrowser.zoom('out');
+      if (a === 'zoomFit') return window.IncognitoBrowser.zoom('reset');
+      return !!window.IncognitoBrowser.handleEscape?.();
+    }
+    if (window.VideoPlayer?.active()) {
+      return;
+    }
+    if (window.PdfPreview?.active()) {
+      return window.PdfPreview.action(a);
     }
     switch (a) {
-      case 'insertMind': if (window.MindSpace?.isActive()) window.MindSpace.close(); insertMind(undefined,undefined,'vital'); break;
-      case 'toggleSketch': toggleSketch(); break;
-      case 'tool': setTool(arg); break;
+      case 'insertMind': closeOtherSurfaces('board'); insertMind(undefined,undefined,'vital'); break;
+      case 'toggleSketch': closeOtherSurfaces('board'); toggleSketch(); break;
       case 'lastTool': setTool(S.lastTool); break;
       case 'undo': undo(); break;
       case 'redo': redo(); break;
@@ -5222,12 +6375,7 @@
       case 'sendWechat': quickShare(); break;
       case 'toggleCount': toggleCount(); break;
       case 'importFonts': importFonts(); break;
-      case 'toggleZen': setZen(!document.body.classList.contains('zen')); break;
-      case 'relaunch': relaunchApp(); break;
-      case 'switchXmind': if (window.api && window.api.openXmind) window.api.openXmind(); break;
-      case 'reload': location.reload(); break;
       case 'keys': openKeys(); break;
-      case 'toggleSidebar': toggleSidebarAction(); break;
       case 'toggleTimer': if (window.Float) window.Float.toggle('timer'); break;
       case 'toggleQuestions': if (window.Float) window.Float.toggle('questions'); break;
       case 'lockBlock': {
@@ -5243,6 +6391,35 @@
 
   document.addEventListener('keydown', (e) => {
     const typing = e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.isContentEditable) && !(e.target.classList && e.target.classList.contains('armed'));
+    if (window.IncognitoBrowser?.active?.()) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        window.IncognitoBrowser.close();
+        return;
+      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && !e.altKey && !e.shiftKey) {
+        if (e.code === 'KeyT') { e.preventDefault(); window.IncognitoBrowser.newTab('', { focusUrl: true }); return; }
+        if (e.code === 'KeyW') {
+          e.preventDefault();
+          const st = window.IncognitoBrowser.getState?.();
+          if (st?.activeTabId) window.IncognitoBrowser.closeTab(st.activeTabId);
+          return;
+        }
+        if (e.code === 'KeyL') {
+          e.preventDefault();
+          const inp = document.getElementById('br-url');
+          if (inp) { inp.focus(); inp.select(); }
+          return;
+        }
+      }
+      const sc = findShortcut(comboOf(e));
+      if (sc && ['toggleBrowser', 'toggleMindSpace', 'toggleRecord', 'openPlayer', 'toggleSidebar', 'pdfLibrary', 'zoomIn', 'zoomOut', 'zoomFit', 'relaunch', 'reload'].includes(sc.id)) {
+        e.preventDefault();
+        if (!e.repeat) runShortcut(sc);
+      }
+      return;
+    }
     if (window.VideoPlayer?.active()) {
       const sc = findShortcut(comboOf(e));
       if (sc && (sc.id === 'openPlayer' || sc.id === 'toggleRecord' || sc.id === 'toggleSidebar')) {
@@ -5259,10 +6436,14 @@
       }
       return;
     }
-    // 全屏思维导图空间打开时：优先放行导图快捷键与文字输入，但允许全局应用快捷键（切换导图、撤销重做、新建、录屏、播放等）
+    // 全屏思维导图主界面打开时：优先放行导图快捷键与文字输入，但允许全局应用快捷键与万能 ESC 收口
     if (window.MindSpace?.isActive()) {
+      if (e.key === 'Escape' && !e.isComposing) {
+        if (handleUniversalEscape(e)) e.preventDefault();
+        return;
+      }
       const sc = findShortcut(comboOf(e));
-      if (sc && ['toggleMindSpace', 'undo', 'redo', 'newNote', 'sendWechat', 'exportMindPDF', 'toggleRecord', 'openPlayer', 'toggleSidebar', 'relaunch', 'reload', 'pdfLibrary', 'pasteMeetingLink'].includes(sc.id)) {
+      if (sc && ['toggleMindSpace', 'toggleBrowser', 'undo', 'redo', 'newNote', 'sendWechat', 'exportMindPDF', 'exportPDF', 'exportImages', 'toggleTimer', 'zoomFit', 'toggleRecord', 'openPlayer', 'toggleSidebar', 'relaunch', 'reload', 'pdfLibrary', 'pasteMeetingLink'].includes(sc.id)) {
         if ((sc.id === 'undo' || sc.id === 'redo') && typing) return;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -5324,7 +6505,10 @@
     if ((e.key === 'Delete' || e.key === 'Backspace') && S.imgSel) { e.preventDefault(); const im = imgById(S.imgSel.id); if (im) imgAction('del', im); return; }
     if (mod && !e.shiftKey && e.key.toLowerCase() === 'c' && S.imgSel) { e.preventDefault(); const im = imgById(S.imgSel.id); if (im) copyImage(im); return; }
   });
-  window.addEventListener('beforeunload', () => { if (S.saveTimer && window.api && window.api.saveSync) window.api.saveSync(S.doc); });
+  window.addEventListener('beforeunload', () => {
+    if (S.saveTimer && window.api && window.api.saveSync) window.api.saveSync(S.doc);
+    if (S.mindSaveTimer && S.mindDoc && window.api && window.api.mindSaveSync) window.api.mindSaveSync(S.mindDoc);
+  });
 
   /* ---------- 伴生独立控制器双向实时同步 ---------- */
   var ctrlSyncTimer = null;
@@ -5343,6 +6527,7 @@
         g: x.g, id: x.id, label: x.label, def: x.def, defLabel: comboLabel(x.def),
         combo: c, labelText: comboLabel(c), changed: c !== x.def,
         isTool,
+        archived: !!x.archived,
         followKey: isTool ? toolKbd(tid) : '',
         inBar: isTool ? TOOLS.some((t) => t.id === tid) : false,
         inFixed: isTool ? FIXED_TOOLS.some((t) => t.id === tid) : false,
@@ -5381,10 +6566,29 @@
       fonts,
       mindSkins,
       mindSpace: window.MindSpace ? window.MindSpace.getState() : { active: false },
+      boardActive: isBoardActive(),
+      browserOpen: !!(window.IncognitoBrowser && window.IncognitoBrowser.active()),
       videoPlayer: window.VideoPlayer ? window.VideoPlayer.getState() : { active: false },
       examMode: document.body.classList.contains('exam-mode'),
+      examTimer: window.Timer ? window.Timer.getState() : null,
+      laserActive: Laser.isActive(),
+      laserOverlay: Laser.isOverlay(),
       sidebar: {
         tab: sidebarTab,
+        curMindId: S.mindDoc ? S.mindDoc.id : '',
+        minds: S.minds.slice().sort((a, b) => (b.modified || 0) - (a.modified || 0)).map((m) => ({
+          id: m.id,
+          title: m.title,
+          path: m.path || '',
+          modified: m.modified || 0,
+          dateText: fmtDate(m.modified || Date.now()),
+          nodeCount: m.nodeCount || 0,
+        })),
+        mindDir: {
+          dir: mindDirInfo.dir || '',
+          shortName: mindDirInfo.shortName || (mindDirInfo.dir ? mindDirInfo.dir.split('/').filter(Boolean).pop() || mindDirInfo.dir : 'minds'),
+          isCustomDir: !!mindDirInfo.isCustomDir,
+        },
         curNoteId: S.doc ? S.doc.id : '',
         notes: S.notes.slice().sort((a, b) => b.modified - a.modified).map((n) => ({
           id: n.id,
@@ -5392,6 +6596,11 @@
           modified: n.modified,
           dateText: fmtDate(n.modified),
         })),
+        notesDir: {
+          dir: notesDirInfo.dir || '',
+          shortName: notesDirInfo.shortName || (notesDirInfo.dir ? notesDirInfo.dir.split('/').filter(Boolean).pop() || notesDirInfo.dir : 'NotePro-Next'),
+          isCustomDir: !!notesDirInfo.isCustomDir,
+        },
         videos: videos.map((v) => ({
           id: v.id,
           name: v.name,
@@ -5401,12 +6610,43 @@
           duration: v.duration || 0,
           durText: fmtDur(v.duration),
           sizeText: fmtBytes(v.size),
+          created: v.created || v.modified || 0,
+          modified: v.modified || 0,
+          noteId: v.noteId || '',
+          shareInclude: v.shareInclude !== false,
         })),
         recDir: {
           dir: recDirInfo.dir || '',
           shortName: recDirInfo.dir ? recDirInfo.dir.split('/').filter(Boolean).pop() || recDirInfo.dir : 'recordings',
           isCustomDir: !!recDirInfo.isCustomDir,
         },
+        audios: audios.map((a) => ({
+          id: a.id,
+          name: a.name,
+          displayName: a.displayName || a.name,
+          path: a.path || '',
+          url: a.url || '',
+          txtPath: a.txtPath || '',
+          duration: a.duration || 0,
+          durText: fmtDur(a.duration),
+          sizeText: fmtBytes(a.size),
+          mode: a.mode || 'audio-only',
+          hasVideo: !!a.hasVideo,
+          videoId: a.videoId || '',
+          noteId: a.noteId || '',
+          shareInclude: a.shareInclude !== false,
+          transcriptStatus: a.transcriptStatus || 'none',
+          preview: a.preview || '',
+          hasTranscript: !!a.hasTranscript,
+        })),
+        audioDir: {
+          dir: audioDirInfo.dir || '',
+          shortName: audioDirInfo.dir ? audioDirInfo.dir.split('/').filter(Boolean).pop() || audioDirInfo.dir : 'audios',
+          isCustomDir: !!audioDirInfo.isCustomDir,
+        },
+        recState,
+        recMode,
+        activeAudioId,
       },
       shortcuts,
     };
@@ -5459,6 +6699,9 @@
           const s = selectedSketch();
           if (s) { const b = snap(); s.c = cfg.c; refreshStroke(s); relayout(); commit(b); }
         }
+        if (toolId === 'laser') {
+          Laser.syncColor();
+        }
         renderTools();
         break;
       }
@@ -5479,6 +6722,9 @@
         if (toolId === 'sketch' && key === 'w') {
           const s = selectedSketch();
           if (s) { const b = snap(); s.w = sketchWidths[value]; Sketch.store(S.layout, s, sketchGeo(s)); refreshStroke(s); relayout(); commit(b); }
+        }
+        if (toolId === 'laser') {
+          Laser.syncColor();
         }
         renderTools();
         break;
@@ -5518,11 +6764,18 @@
       case 'mind:bold': window.MindSpace?.toggleBold(); break;
       case 'mind:style': window.MindSpace?.setNodeStyle(cmd.patch || {}); break;
       case 'mind:insert': window.MindSpace?.insertAction(cmd.action); break;
+      case 'mind:relation': window.MindSpace?.toggleRelationMode?.(); break;
       case 'mind:copyMd': window.MindSpace?.copyMarkdown(); break;
       case 'mind:pasteMd': window.MindSpace?.pasteMarkdown(); break;
+      case 'mind:import': await importMindFiles(cmd.paths); break;
       case 'mind:exportPdf': exportPDF('mind-pdf'); break;
-      case 'mind:close': window.MindSpace?.close(); break;
+      case 'mind:exportMd': await exportMindMarkdown(); break;
+      case 'mind:exportXmind': await exportMindXmind(); break;
+      case 'mind:close': await openBoardSurface(); break;
+      case 'board:close':
+      case 'surface:home': await returnToHome(); break;
       case 'vp:tool':
+        if (cmd.tool && cmd.tool !== 'hand' && Laser.isOverlay()) Laser.setOverlay(false);
       case 'vp:reorder':
       case 'vp:color':
       case 'vp:width':
@@ -5534,6 +6787,53 @@
         break;
       case 'sidebar:tab':
         switchSidebarTab(cmd.tab);
+        break;
+      case 'sidebar:mindNew':
+        await newMindDoc();
+        break;
+      case 'sidebar:mindOpen':
+        if (cmd.id) await openMind(cmd.id);
+        break;
+      case 'sidebar:mindRename':
+        if (cmd.id && cmd.title) {
+          await renameMindDoc(cmd.id, cmd.title);
+        }
+        break;
+      case 'sidebar:mindDelete':
+        if (cmd.id) await deleteMindDoc(cmd.id);
+        break;
+      case 'sidebar:mindReveal':
+        window.api?.mindReveal?.(cmd.id || undefined);
+        break;
+      case 'sidebar:mindOpenExternal':
+        if (cmd.id && window.api?.mindOpenExternal) {
+          const r = await window.api.mindOpenExternal(cmd.id);
+          if (r && !r.ok && r.error) toast(r.error, 2600);
+        }
+        break;
+      case 'sidebar:mindImport':
+        await importMindFiles(cmd.paths);
+        break;
+      case 'sidebar:mindChooseDir':
+        await chooseMindDir();
+        break;
+      case 'sidebar:mindResetDir':
+        await resetMindDir();
+        break;
+      case 'sidebar:refreshMinds':
+        await refreshMindList();
+        break;
+      case 'sidebar:refreshNotes':
+        await refreshNotesList();
+        break;
+      case 'sidebar:noteChooseDir':
+        await chooseNotesDir();
+        break;
+      case 'sidebar:noteResetDir':
+        await resetNotesDir();
+        break;
+      case 'sidebar:noteReveal':
+        window.api?.notesReveal?.(cmd.id || undefined);
         break;
       case 'sidebar:noteNew':
         await newNote();
@@ -5563,7 +6863,15 @@
         break;
       case 'sidebar:videoOpen': {
         const v = videos.find((x) => x.id === cmd.id);
-        if (v && window.VideoPlayer) window.VideoPlayer.openItem(v);
+        if (v && window.VideoPlayer) {
+          surfaceSwitchDepth++;
+          try {
+            await closeOtherSurfaces('player');
+            window.VideoPlayer.openItem(v);
+          } finally {
+            surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+          }
+        }
         break;
       }
       case 'sidebar:videoRename':
@@ -5609,6 +6917,64 @@
       case 'sidebar:refreshVideos':
         await refreshVideoList();
         break;
+      case 'sidebar:refreshAudios':
+        await refreshAudioList();
+        break;
+      case 'sidebar:toggleRecord':
+        await toggleRecord();
+        break;
+      case 'sidebar:seekVideo': {
+        if (!cmd.videoId || !window.VideoPlayer) break;
+        let v = videos.find((x) => x.id === cmd.videoId);
+        if (!v) {
+          await refreshVideoList();
+          v = videos.find((x) => x.id === cmd.videoId);
+        }
+        if (v) {
+          surfaceSwitchDepth++;
+          try {
+            await closeOtherSurfaces('player');
+            window.VideoPlayer.openAndSeek(v, Number(cmd.seconds) || 0, cmd.autoPlay !== false);
+          } finally {
+            surfaceSwitchDepth = Math.max(0, surfaceSwitchDepth - 1);
+          }
+        }
+        break;
+      }
+      case 'sidebar:audioRename':
+        if (cmd.id && cmd.name && window.api?.audioRename) {
+          const val = String(cmd.name).replace(/\s+/g, ' ').trim();
+          if (val) {
+            await window.api.audioRename(cmd.id, val);
+            await refreshAudioList();
+          }
+        }
+        break;
+      case 'sidebar:audioReveal':
+        window.api?.audioReveal?.(cmd.id || undefined);
+        break;
+      case 'sidebar:audioDelete':
+        if (cmd.id && window.api?.audioRemove) {
+          await window.api.audioRemove(cmd.id);
+          await refreshAudioList();
+        }
+        break;
+      case 'sidebar:audioChooseDir': {
+        const res = await window.api?.audioChooseDir?.();
+        if (res && !res.canceled) {
+          audioDirInfo = { dir: res.dir, isCustomDir: !!res.isCustomDir };
+          await refreshAudioList();
+        }
+        break;
+      }
+      case 'sidebar:audioResetDir': {
+        const res = await window.api?.audioResetDir?.();
+        if (res && res.dir) {
+          audioDirInfo = { dir: res.dir, isCustomDir: false };
+          await refreshAudioList();
+        }
+        break;
+      }
       case 'action': doAction(cmd.action, cmd.arg); break;
       case 'setting:set': {
         const { key, value } = cmd;
@@ -5640,6 +7006,8 @@
       }
       case 'export:run': {
         if (cmd.format === 'mind-pdf') { exportPDF('mind-pdf'); break; }
+        if (cmd.format === 'mind-md') { await exportMindMarkdown(); break; }
+        if (cmd.format === 'mind-xmind') { await exportMindXmind(); break; }
         if (cmd.opts) {
           if (cmd.opts.format === 'png') {
             Object.assign(S.imageOpts, cmd.opts);
@@ -5661,8 +7029,28 @@
         }
         break;
       }
+      case 'timer:action': {
+        if (!window.Timer) break;
+        if (cmd.action === 'toggleStart') window.Timer.toggleStart();
+        else if (cmd.action === 'reset') window.Timer.reset();
+        else if (cmd.action === 'toggleMode') window.Timer.toggleMode();
+        else if (cmd.action === 'lap') window.Timer.lap();
+        else if (cmd.action === 'copyLaps') doAction('timerCopyLaps');
+        else if (cmd.action === 'edit') window.Timer.toggleEdit({ fromRemote: true });
+        break;
+      }
+      case 'timer:key': {
+        if (window.Timer?.isEditing?.()) {
+          window.Timer.handleEditKey(cmd.key);
+        }
+        break;
+      }
       case 'sidebar:externalState':
         externalSidebarOpen = !!cmd.open;
+        if (externalSidebarOpen) {
+          $('#sidebar')?.classList.remove('open');
+          Store.pref('sidebar', false);
+        }
         return { ok: true };
       case 'ui:escape':
         handleUniversalEscape();
@@ -5681,18 +7069,37 @@
 
   /* ---------- 启动 ---------- */
   async function boot() {
+    // 优先检测主进程/preload 是否已更新：若主进程仍是旧版本，立即整包重启，避免旧 preload 与新页面混跑导致假死
+    try {
+      const stale = window.api && window.api.isStale ? await window.api.isStale() : false;
+      if (stale) { relaunchApp(); return; }
+    } catch (err) {
+      if (window.api && window.api.relaunch) { relaunchApp(); return; }
+    }
     if (window.MindSpace) {
       window.MindSpace.init({
-        getDoc: () => S.doc,
-        snap,
-        commit,
-        touch,
+        getDoc: () => S.mindDoc,
+        snap: snapMind,
+        commit: commitMind,
+        touch: touchMind,
         toast,
-        onStateChange: scheduleControllerSync,
+        importFiles: importMindFiles,
+        onStateChange: () => { Laser.syncSurface(); scheduleControllerSync(); },
       });
     }
     if (window.VideoPlayer && window.VideoPlayer.onStateChange) {
-      window.VideoPlayer.onStateChange(scheduleControllerSync);
+      window.VideoPlayer.onStateChange(() => {
+        if (!window.VideoPlayer.active()) handleSecondarySurfaceClosed();
+        Laser.syncSurface();
+        scheduleControllerSync();
+      });
+    }
+    if (window.PdfPreview && window.PdfPreview.onStateChange) {
+      window.PdfPreview.onStateChange((openFlag) => {
+        if (!openFlag) handleSecondarySurfaceClosed();
+        Laser.syncSurface();
+        scheduleControllerSync();
+      });
     }
     if (document.fonts && document.fonts.load) {
       try { await Promise.all(['sans', 'serif', 'kai', 'smiley', 'qingsong'].map((f) => C.ensureFont(f, 16, '字'))); } catch (e) { /* 忽略 */ }
@@ -5700,19 +7107,52 @@
     if (Store.pref('sidebar')) $('#sidebar').classList.add('open');
     await refreshFonts();
     const savedTool = Store.pref('tool');
-    setTool(savedTool==='sketch' || allBarTools().some(t=>t.id===savedTool) ? savedTool : firstUsableTool().id);
+    setTool(savedTool==='sketch' || allBarTools().some(t=>t.id===savedTool) ? savedTool : firstUsableTool().id, { keepSurface: true });
+    if (window.api?.notesGetDir) {
+      try {
+        const nd = await window.api.notesGetDir();
+        if (nd && nd.dir) notesDirInfo = nd;
+      } catch { /* 忽略 */ }
+    }
+    if (window.api?.mindGetDir) {
+      try {
+        const md = await window.api.mindGetDir();
+        if (md && md.dir) mindDirInfo = md;
+      } catch { /* 忽略 */ }
+    }
+    updateNotesDirUI();
+    updateMindDirUI();
     S.notes = await Store.list();
     const last = Store.pref('lastNote');
     if (last && S.notes.find((n) => n.id === last)) await openNote(last, true);
     else if (S.notes.length) await openNote(S.notes[0].id, true);
     else await newNote();
-    if (Store.pref('zen')) setZen(true);
+
+    // 加载独立思维导图 (.xmind) 列表；若目录为空且老笔记含实质导图，无损提取为首份 .xmind
+    S.minds = await Store.mindList();
+    const lastMind = Store.pref('lastMind');
+    let mindLoaded = false;
+    if (lastMind && S.minds.find((m) => m.id === lastMind)) {
+      mindLoaded = await openMind(lastMind, { skipSave: true, staySurface: true });
+    }
+    if (!mindLoaded && S.minds.length) {
+      mindLoaded = await openMind(S.minds[0].id, { skipSave: true, staySurface: true });
+    }
+    if (!mindLoaded) {
+      const legacyMind = S.doc && C.hasFullMindContent(S.doc.mindMap) ? S.doc.mindMap : null;
+      await newMindDoc({
+        initialMindMap: legacyMind,
+        customTitle: legacyMind && S.doc?.title ? S.doc.title : '',
+        staySurface: true,
+      });
+    }
+    renderMindList();
+
+    if (Store.pref('zen')) setZen(false);
     restoreView();
-    // 主进程代码更新过（只刷新了页面）：自动整个重启一次，免得新功能用不了
-    try {
-      const stale = window.api && window.api.isStale ? await window.api.isStale() : false;
-      if (stale) { relaunchApp(); return; }
-    } catch (err) { if (window.api && window.api.relaunch) { relaunchApp(); return; } }
+    // 默认主界面为思维导图（上课白板作为批改二级界面）
+    boardMode = false;
+    if (window.MindSpace && !window.MindSpace.isActive()) window.MindSpace.open();
     const pw = Store.pref('pendingWin');
     if (pw && window.api && window.api.setWinSize) { Store.pref('pendingWin', null); try { await window.api.setWinSize(pw[0], pw[1]); } catch (err) { /* 忽略 */ } }
     renderNoteList();
@@ -5720,17 +7160,39 @@
       window.api.recStatus().then((st) => {
         if (!st) return;
         recState = st.state || 'idle';
+        recMode = st.mode || '';
         recDirInfo = { dir: st.dir || '', isCustomDir: !!st.isCustomDir };
+        audioDirInfo = { dir: st.audioDir || '', isCustomDir: !!st.isCustomAudioDir };
         syncRecIndicator();
         updateRecDirUI();
         refreshVideoList();
+        refreshAudioList();
         scheduleControllerSync();
         if (st.latest && window.VideoPlayer) window.VideoPlayer.warmCache(st.latest);
       }).catch(() => {});
     }
+    if (window.IncognitoBrowser) {
+      window.IncognitoBrowser.init({
+        onStateChange: (openFlag) => {
+          if (!openFlag) handleSecondarySurfaceClosed();
+          Laser.syncSurface();
+          scheduleControllerSync();
+        },
+      });
+    }
     scheduleControllerSync();
   }
-  document.addEventListener('notepro-exam-change', () => scheduleControllerSync());
-  window.App = { S, Laser, insertMind, activateMind, mindAction, insertImage, selectImage, imgAction, setZen, setTool, pasteAsBlock, createBlockAt, lockBlock, relayout, renderAll, undo, redo, exportPDF, saveNow, doAction, matchSidebarShortcut, handleEscape: handleUniversalEscape, getControllerState, handleControllerCommand };
+  document.addEventListener('notepro-exam-change', (ev) => {
+    if (ev?.detail?.open) {
+      boardMode = false;
+      if (window.MindSpace?.isActive?.()) window.MindSpace.close();
+    } else {
+      handleSecondarySurfaceClosed();
+    }
+    Laser.syncSurface();
+    scheduleControllerSync();
+  });
+  document.addEventListener('notepro-timer-change', () => { scheduleControllerSync(); });
+  window.App = { S, Laser, toggleLaser: toggleLaserAction, toggleExam: toggleExamAction, toggleBoard: toggleMindSpaceAction, returnToHome, openBoard: openBoardSurface, isBoardActive, handleLaserKeydown, handleSurfaceKeydown, insertMind, activateMind, mindAction, insertImage, insertPdfFiles, selectImage, imgAction, setZen, setTool, pasteAsBlock, createBlockAt, lockBlock, relayout, renderAll, undo, redo, exportPDF, saveNow, saveMindNow, newMindDoc, openMind, importMindFiles, exportMindMarkdown, exportMindXmind, doAction, matchSidebarShortcut, handleEscape: handleUniversalEscape, getControllerState, handleControllerCommand };
   boot();
 })();

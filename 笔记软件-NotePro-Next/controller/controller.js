@@ -2,6 +2,7 @@
 (function () {
   const $ = (s) => document.querySelector(s);
   const api = window.ctrlApi;
+  const isDocked = document.body.classList.contains('docked-controller');
   let state = null;
   let connected = false;
   let panelMode = null; // null | 'manage' | 'more' | 'export' | 'keys' | 'color' | 'skins' | 'fonts'
@@ -11,6 +12,7 @@
   let draggedToolId = null;
   let draggedPresetId = null;
   let draggedVpToolId = null;
+  let toolCtxMenu = null;
   let toastTimer = null;
   let resizing = false;
 
@@ -66,7 +68,16 @@
   function getTimerElapsedMs() {
     return timerRunning ? Math.max(0, Date.now() - timerStartedAt) : 0;
   }
+  function syncClockBarVisibility() {
+    const bar = $('#clockbar');
+    if (!bar) return;
+    const show = !!(state && state.settings && state.settings.showClockBar);
+    bar.hidden = !show;
+    if (show) renderClockDisplay();
+  }
   function renderClockDisplay() {
+    const bar = $('#clockbar');
+    if (bar && bar.hidden) return;
     if (clockNowEl) {
       const nowText = formatSystemNow(new Date());
       if (nowText !== lastNowText) {
@@ -176,8 +187,101 @@
     requestAnimationFrame(() => {
       if (resizing) return;
       const h = measureNaturalHeight();
+      if (isDocked && !document.body.classList.contains('upper-collapsed')) {
+        if (window.__npDockHost) {
+          window.__npDockHost.setTempHeight(panelMode ? h : null);
+        }
+        return;
+      }
       api.setHeight(h, { panelOpen: !!panelMode });
     });
+  }
+  window.__npCtrlHooks = {
+    isModalOpen: () => !!(toolCtxMenu || panelMode || recordingSlotIdx >= 0 || recordingKeyId || state?.examTimer?.editing),
+    measureNaturalHeight,
+  };
+
+  function closeToolCtxMenu() {
+    if (toolCtxMenu) {
+      toolCtxMenu.remove();
+      toolCtxMenu = null;
+    }
+  }
+
+  function openToolCtxMenu(e, t, zone) {
+    e.preventDefault();
+    e.stopPropagation();
+    hideFastTip();
+    closeToolCtxMenu();
+    if (!state || !t) return;
+    const fixedTools = Array.isArray(state.fixedTools) ? state.fixedTools : [];
+    const fixedCap = Number(state.fixedSlots) || 3;
+    const shortcutCap = (state.keySlots || []).length || 20;
+    const canMoveOther = zone === 'shortcut' ? (fixedTools.length < fixedCap) : ((state.tools || []).length < shortcutCap);
+    const lapCount = Number(state.examTimer?.lapCount) || 0;
+    const showCopyLapsItem = (t.action === 'timerLap' || t.action === 'timerCopyLaps') && lapCount > 0;
+
+    const menu = document.createElement('div');
+    menu.className = 'tool-ctx-menu';
+    menu.setAttribute('role', 'menu');
+    menu.dataset.tid = t.id;
+    menu.innerHTML = `
+      <div class="tcm-head"><i class="ti ${t.icon}"></i><span>${t.name}</span></div>
+      ${showCopyLapsItem ? `<button type="button" class="tcm-item" data-act="copyLaps" role="menuitem"><i class="ti ti-copy"></i><span>复制分段计时纯文字（${lapCount}段）</span></button>` : ''}
+      <button type="button" class="tcm-item" data-act="remove" role="menuitem"><i class="ti ti-arrow-bar-down"></i><span>下移至待选工具仓库</span></button>
+      ${canMoveOther ? `<button type="button" class="tcm-item" data-act="move" role="menuitem"><i class="ti ${zone === 'shortcut' ? 'ti-arrow-right' : 'ti-arrow-left'}"></i><span>${zone === 'shortcut' ? '移入右侧固定槽' : '移入左侧快捷槽'}</span></button>` : ''}
+      <div class="tcm-sep"></div>
+      <button type="button" class="tcm-item muted" data-act="manage" role="menuitem"><i class="ti ti-archive"></i><span>打开待选工具仓库</span></button>
+    `;
+
+    const cpLapsBtn = menu.querySelector('[data-act="copyLaps"]');
+    if (cpLapsBtn) {
+      cpLapsBtn.onclick = () => {
+        closeToolCtxMenu();
+        send({ type: 'timer:action', action: 'copyLaps', refocusMain: false });
+        showMiniToast(`已复制 ${lapCount} 条分段计时，可直接 ⌘V 粘贴`, 1500);
+      };
+    }
+
+    menu.querySelector('[data-act="remove"]').onclick = () => {
+      closeToolCtxMenu();
+      const all = [...(state.tools || []), ...fixedTools];
+      const isWriting = (x) => !!(x && !x.action && x.id !== 'exam');
+      if (all.length <= 1) {
+        showMiniToast('工具栏至少保留一个工具', 1200);
+        return;
+      }
+      if (isWriting(t) && all.filter(isWriting).length <= 1) {
+        showMiniToast('至少保留一个书写工具', 1200);
+        return;
+      }
+      send({ type: 'tool:remove', id: t.id });
+      showMiniToast(`已移至待选工具仓库：${t.name}`, 1100);
+    };
+    const mvBtn = menu.querySelector('[data-act="move"]');
+    if (mvBtn) {
+      mvBtn.onclick = () => {
+        closeToolCtxMenu();
+        send({ type: 'tool:move', id: t.id, targetZone: zone === 'shortcut' ? 'fixed' : 'shortcut' });
+      };
+    }
+    menu.querySelector('[data-act="manage"]').onclick = () => {
+      closeToolCtxMenu();
+      setPanel('manage');
+    };
+
+    document.body.appendChild(menu);
+    toolCtxMenu = menu;
+    const mw = menu.offsetWidth || 176;
+    const mh = menu.offsetHeight || 110;
+    const vw = window.innerWidth || 360;
+    const vh = window.innerHeight || 720;
+    const left = Math.max(8, Math.min(vw - mw - 8, Math.round(e.clientX)));
+    const top = (e.clientY + mh + 8 <= vh)
+      ? Math.max(8, Math.round(e.clientY))
+      : Math.max(8, Math.round(e.clientY - mh));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
   }
 
   function send(cmd) {
@@ -226,20 +330,53 @@
     };
 
     const makeToolBtn = (t, zone) => {
-      const isMindBtn = t.action === 'toggleMindSpace';
+      const isBoardBtn = t.action === 'toggleMindSpace' || t.action === 'toggleBoard';
       const isVpBtn = t.action === 'openPlayer';
-      const isOn = isVpBtn ? vpActive : (isMindBtn ? mindActive : (!mindActive && !vpActive && state.tool === t.id));
+      const isBrBtn = t.action === 'toggleBrowser';
+      const isExamBtn = t.id === 'exam';
+      const isLaserBtn = t.id === 'laser';
+      const isTimerStartBtn = t.action === 'timerToggleStart';
+      const isTimerModeBtn = t.action === 'timerToggleMode';
+      const isTimerLapBtn = t.action === 'timerLap';
+      const isTimerCopyLapsBtn = t.action === 'timerCopyLaps';
+      const isTimerEditBtn = t.action === 'timerEdit';
+      const tm = state.examTimer || { running: false, mode: 'down', editing: false, typed: '', lapsOpen: false, lapCount: 0 };
+      const brActive = !!state.browserOpen;
+      const examActive = !!state.examMode;
+      const boardActive = state.boardActive != null ? !!state.boardActive : (!mindActive && !vpActive && !brActive && !examActive);
+      const isOn = isLaserBtn
+        ? !!state.laserActive
+        : (isTimerStartBtn ? !!tm.running
+          : (isTimerLapBtn ? !!tm.lapsOpen
+            : (isTimerEditBtn ? !!tm.editing
+              : (isVpBtn ? vpActive : (isBrBtn ? brActive : (isBoardBtn ? boardActive : (isExamBtn ? examActive : (boardActive && state.tool === t.id))))))));
+      const dynIcon = isTimerStartBtn
+        ? (tm.running ? 'ti-player-pause' : 'ti-player-play')
+        : (isTimerModeBtn ? (tm.mode === 'up' ? 'ti-stopwatch' : 'ti-hourglass-high') : t.icon);
+      const dynName = isTimerStartBtn
+        ? (tm.running ? '暂停计时' : '开始计时')
+        : (isTimerModeBtn
+          ? (tm.mode === 'up' ? '正计时（点击切换倒计时）' : '倒计时（点击切换正计时）')
+          : (isTimerEditBtn && tm.editing
+            ? `待输入时间 ${formatTimerTyped(tm.typed)}（数字输入，回车确定，Esc 取消）`
+            : t.name));
       const b = document.createElement('button');
       b.className = 'tool'
         + (zone === 'fixed' ? ' fixed-slot' : '')
-        + (isOn ? ((isMindBtn || isVpBtn) ? ' mind-on' : ' on') : '')
-        + (t.id === 'action-record' && state.recState === 'recording' ? ' recording' : '');
+        + (isTimerEditBtn && tm.editing ? ' timer-editing' : (isOn ? ((isBoardBtn || isVpBtn || isBrBtn || isExamBtn) ? ' mind-on' : ' on') : ''))
+        + (t.id === 'action-record' && (state.recState === 'recording' || state.recState === 'starting') ? ' recording' : '');
       b.dataset.zone = zone;
       b.dataset.tid = t.id;
-      b.innerHTML = `<i class="ti ${t.icon}"></i>`;
+      b.innerHTML = `<i class="ti ${dynIcon}"></i>`;
+      if ((isTimerLapBtn || isTimerCopyLapsBtn) && tm.lapCount > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'tool-badge';
+        badge.textContent = String(tm.lapCount);
+        b.appendChild(badge);
+      }
       b.title = zone === 'fixed'
-        ? `${t.name}（固定按钮 · 拖动调序或移入快捷栏）`
-        : `${t.name}${t.kbd ? ` (${t.kbd})` : ''} · 拖动换位或移入固定栏`;
+        ? `${dynName}（固定按钮 · 拖动调序，右键下移至待选仓库）`
+        : `${dynName}${t.kbd ? ` (${t.kbd})` : ''} · 拖动换位，右键下移至待选仓库`;
       b.draggable = true;
       if (t.color) {
         const bar = document.createElement('span');
@@ -252,13 +389,19 @@
         if (ic) ic.style.color = t.color;
       }
       b.onclick = () => {
+        closeToolCtxMenu();
         if (recordingSlotIdx >= 0) { recordingSlotIdx = -1; renderTools(); }
         if (panelMode && panelMode !== 'manage') setPanel(null);
-        // 动作型工具（分享、外部 XMind、外置侧边栏）不强制把焦点抢回主窗口
-        const refocusMain = t.action !== 'sendWechat' && t.action !== 'switchXmind' && t.action !== 'toggleSidebar';
-        send({ type: 'tool:click', id: t.id, refocusMain });
+        // 动作型工具（分享、外部 XMind、外置侧边栏、复制分段计时）不强制把焦点抢回主窗口；计时设置时间提前聚焦主窗以便直接打数字回车
+        const refocusMain = t.action !== 'sendWechat' && t.action !== 'switchXmind' && t.action !== 'toggleSidebar' && t.action !== 'timerCopyLaps';
+        send({ type: 'tool:click', id: t.id, refocusMain, refocusMainBefore: isTimerEditBtn });
+        if (isTimerCopyLapsBtn) {
+          showMiniToast(tm.lapCount > 0 ? `已复制 ${tm.lapCount} 条分段计时，可直接 ⌘V 粘贴` : '暂无分段计时记录', 1400);
+        }
       };
+      b.addEventListener('contextmenu', (e) => openToolCtxMenu(e, t, zone));
       b.addEventListener('dragstart', (e) => {
+        closeToolCtxMenu();
         draggedToolId = t.id;
         b.classList.add('dragging');
         hideFastTip();
@@ -367,12 +510,12 @@
     const ms = state.mindSpace || {};
     const curSkin = (state.mindSkins || []).find((s) => s.id === ms.skin) || (state.mindSkins || [])[0];
 
-    const backBtn = document.createElement('button');
-    backBtn.className = 'mbtn';
-    backBtn.innerHTML = '<i class="ti ti-arrow-left"></i>板书';
-    backBtn.title = '返回上课板书';
-    backBtn.onclick = () => send({ type: 'mind:close', refocusMain: true });
-    o.appendChild(backBtn);
+    const boardBtn = document.createElement('button');
+    boardBtn.className = 'mbtn';
+    boardBtn.innerHTML = '<i class="ti ti-chalkboard"></i>白板';
+    boardBtn.title = '切换到上课白板（批改界面）';
+    boardBtn.onclick = () => send({ type: 'mind:close', refocusMain: true });
+    o.appendChild(boardBtn);
 
     const skinBtn = document.createElement('button');
     skinBtn.className = 'mbtn';
@@ -394,6 +537,13 @@
     stBal.title = '左右思维导图';
     stBal.onclick = () => send({ type: 'mind:structure', structure: 'balanced', refocusMain: true });
     o.appendChild(stBal);
+
+    const relBtn = document.createElement('button');
+    relBtn.className = 'mbtn' + (ms.relationMode ? ' on' : '');
+    relBtn.innerHTML = '<i class="ti ti-vector-spline"></i>联系';
+    relBtn.title = ms.relationMode ? '取消联系模式 (Esc)' : '在两个主题间建立联系（可拖蓝方块调曲度）';
+    relBtn.onclick = () => send({ type: 'mind:relation', refocusMain: true });
+    o.appendChild(relBtn);
 
     o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
 
@@ -434,11 +584,18 @@
     zp.textContent = (ms.zoom || 100) + '%';
     o.appendChild(zp);
 
+    const importBtn = document.createElement('button');
+    importBtn.className = 'mbtn';
+    importBtn.innerHTML = '<i class="ti ti-file-import"></i>导入';
+    importBtn.title = '导入 XMind (.xmind) 或 Markdown (.md) 思维导图';
+    importBtn.onclick = () => send({ type: 'mind:import', refocusMain: true });
+    o.appendChild(importBtn);
+
     const pdfBtn = document.createElement('button');
     pdfBtn.className = 'mbtn primary';
-    pdfBtn.innerHTML = '<i class="ti ti-file-type-pdf"></i>导出';
-    pdfBtn.title = '导出单页竖版高清矢量导图 PDF';
-    pdfBtn.onclick = () => send({ type: 'mind:exportPdf' });
+    pdfBtn.innerHTML = '<i class="ti ti-file-export"></i>导出';
+    pdfBtn.title = '导出导图（PDF / Markdown .md / XMind .xmind）';
+    pdfBtn.onclick = () => setPanel('mindExport');
     o.appendChild(pdfBtn);
   }
 
@@ -554,10 +711,20 @@
     }
   }
 
+  function formatTimerTyped(raw) {
+    const d = ('0000' + String(raw || '').replace(/\D/g, '')).slice(-4);
+    return d.slice(0, 2) + ':' + d.slice(2, 4);
+  }
+
   function renderOptions() {
     const o = $('#options');
     if (!o || !state) return;
     o.innerHTML = '';
+
+    if (state.laserOverlay) {
+      makeColorRow(o, 'laser', 'laser', (state.cfg && state.cfg.laser) || {});
+      return;
+    }
 
     if (state.videoPlayer?.active) {
       renderVideoOptions(o);
@@ -569,10 +736,30 @@
       return;
     }
 
+    if (state.examTimer?.editing) {
+      const hint = document.createElement('span');
+      hint.className = 'timer-edit-hint';
+      hint.textContent = `待输入时间 ${formatTimerTyped(state.examTimer.typed)} · 数字输入，回车确定，Esc 取消`;
+      o.appendChild(hint);
+      return;
+    }
+
+    if (state.examMode) {
+      return;
+    }
+
+    const backHomeBtn = document.createElement('button');
+    backHomeBtn.className = 'mbtn';
+    backHomeBtn.innerHTML = '<i class="ti ti-arrow-left"></i>导图';
+    backHomeBtn.title = '返回思维导图主界面 (Esc)';
+    backHomeBtn.onclick = () => send({ type: 'surface:home', refocusMain: true });
+    o.appendChild(backHomeBtn);
+
     const t = state.tool;
     const cfg = state.cfg[t] || {};
 
     if (t === 'pen1' || t === 'straight') {
+      o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       makeColorRow(o, 'pen', t, cfg);
       o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       [0, 1, 2].forEach((i) => {
@@ -589,6 +776,7 @@
     }
 
     if (t === 'hl' || t === 'hl2') {
+      o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       const list = t === 'hl2' ? state.hlPresets2 : state.hlPresets;
       const activePreset = list.find((p) => p.id === cfg.hp) || list[0];
       list.forEach((p) => {
@@ -665,6 +853,7 @@
     }
 
     if (t === 'note') {
+      o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       makeColorRow(o, 'note', 'note', cfg);
       o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       ['小', '中', '大'].forEach((nm, i) => {
@@ -685,6 +874,7 @@
     }
 
     if (t === 'anno') {
+      o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       makeColorRow(o, 'anno', 'anno', cfg);
       o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       ANNO_MODES.forEach(([m, ic, nm]) => {
@@ -720,6 +910,7 @@
     }
 
     if (t === 'sketch') {
+      o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       SKETCH_MODES.forEach(([m, ic, nm]) => {
         const b = document.createElement('button');
         b.className = 'mbtn' + (cfg.m === m ? ' on' : '');
@@ -734,26 +925,73 @@
     }
 
     if (t === 'laser' || t === 'text') {
+      o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
       makeColorRow(o, t, t, cfg);
       return;
     }
 
+    o.appendChild(Object.assign(document.createElement('span'), { className: 'sep' }));
     const hint = document.createElement('span');
     hint.textContent = t === 'eraser' ? '擦除笔迹、高亮、批注和标注' : t === 'hand' ? '拖动纸张 · 按住空格也可临时拖动' : (state.docTitle || 'NotePro-Next');
     o.appendChild(hint);
+  }
+
+  let lastRenderedPanelMode = null;
+
+  function renderShortcutSettings(container) {
+    const tip = document.createElement('div');
+    tip.className = 'p-tip';
+    tip.textContent = '点右侧按键框后按新组合（支持 ⌘ / ⌃ / ⌥ / ⇧）；Delete 清空，Esc 取消（不含工具栏单键）。';
+    container.appendChild(tip);
+
+    const list = (state.shortcuts || []).filter((x) => !x.isTool && !x.archived);
+    const groups = [...new Set(list.map((x) => x.g))];
+    groups.forEach((g) => {
+      const gh = document.createElement('div');
+      gh.className = 'kp-g';
+      gh.textContent = g;
+      container.appendChild(gh);
+      list.filter((x) => x.g === g).forEach((x) => {
+        const row = document.createElement('div');
+        row.className = 'kp-row';
+        row.dataset.scId = x.id;
+        row.innerHTML = `<span>${x.label}</span><span>${x.changed ? `<button class="kp-reset" title="恢复默认 ${x.defLabel || '无'}"><i class="ti ti-arrow-back-up"></i></button>` : ''}<button class="kp-key${recordingKeyId === x.id ? ' rec' : ''}${x.combo ? '' : ' none'}">${recordingKeyId === x.id ? '请按组合键…' : (x.labelText || '无')}</button></span>`;
+        const rs = row.querySelector('.kp-reset');
+        if (rs) rs.onclick = () => send({ type: 'key:set', id: x.id, combo: x.def });
+        row.querySelector('.kp-key').onclick = () => {
+          recordingKeyId = recordingKeyId === x.id ? null : x.id;
+          renderPanel();
+        };
+        container.appendChild(row);
+      });
+    });
+    const allBtn = document.createElement('button');
+    allBtn.className = 'tm-reset';
+    allBtn.textContent = '全部恢复默认';
+    allBtn.onclick = () => { recordingKeyId = null; send({ type: 'key:set', resetAll: true }); };
+    container.appendChild(allBtn);
   }
 
   function renderPanel() {
     const p = $('#panel');
     if (!p) return;
     if (!panelMode || !state) {
+      lastRenderedPanelMode = null;
       p.hidden = true;
       p.innerHTML = '';
       syncWindowHeight();
       return;
     }
+    const keepScroll = lastRenderedPanelMode === panelMode;
+    const prevScroll = keepScroll ? p.scrollTop : 0;
+    lastRenderedPanelMode = panelMode;
     p.hidden = false;
     p.innerHTML = '';
+    const finishPanel = () => {
+      syncWindowHeight();
+      if (keepScroll) p.scrollTop = prevScroll;
+      else p.scrollTop = 0;
+    };
 
     const head = (title) => {
       const h = document.createElement('div');
@@ -937,8 +1175,10 @@
       wrap.innerHTML = `
         <div class="p-grid2">
           <button class="p-row act" data-act="toggleSidebar"><i class="ti ti-layout-sidebar-left-expand"></i>侧边栏</button>
+          <button class="p-row act" data-act="insertPdfBoard"><i class="ti ti-file-import"></i>插入 PDF 页</button>
           <button class="p-row act" data-act="pdfLibrary"><i class="ti ti-file-type-pdf"></i>PDF 资料库</button>
-          <button class="p-row act" data-act="toggleMindSpace"><i class="ti ti-hierarchy-2"></i>思维导图</button>
+          <button class="p-row act" data-act="toggleMindSpace"><i class="ti ${state.boardActive ? 'ti-hierarchy-2' : 'ti-chalkboard'}"></i>${state.boardActive ? '返回导图' : '上课白板'}</button>
+          <button class="p-row act" data-act="toggleBrowser"><i class="ti ti-world"></i>浏览器</button>
           <button class="p-row act" data-open="export"><i class="ti ti-file-export"></i>导出…</button>
           <button class="p-row act" data-act="sendWechat"><i class="ti ti-upload"></i>课后分享</button>
           <button class="p-row act" data-act="toggleQuestions"><i class="ti ti-clipboard-text"></i>题本</button>
@@ -951,6 +1191,7 @@
         <div class="p-row"><span>平板模式</span>${sw(st.winRatio)}</div>
         <div class="p-row"><span>导图 PDF 水印</span>${sw(st.mindWm)}</div>
         <div class="p-row"><span>图片辅助线与吸附</span>${sw(st.snapImages)}</div>
+        <div class="p-row"><span>系统时间与讲课计时</span>${sw(st.showClockBar)}</div>
         <div class="ticks">
           <label>图文间距<input type="number" min="0" max="300" data-key="imageGap" value="${st.imageGap ?? 16}"></label>
           <label>横向刻度<input type="number" min="0" max="300" data-key="stepX" value="${st.stepX ?? 0}"></label>
@@ -958,8 +1199,10 @@
         </div>
         <div class="p-sep"></div>
         <button class="p-row act" data-recdir="1"><span><i class="ti ti-folder-cog"></i>视频保存位置</span><span class="kb">更改</span></button>
-        <button class="p-row act" data-open="keys"><span><i class="ti ti-keyboard"></i>快捷键设置</span><span class="kb">编辑</span></button>
         <button class="p-row act" data-act="relaunch"><span><i class="ti ti-refresh"></i>重启软件</span></button>
+        <div class="p-sep"></div>
+        <div class="kp-section-head"><i class="ti ti-keyboard"></i><span>快捷键设置（不含工具栏）</span></div>
+        <div class="kp-section"></div>
       `;
       wrap.querySelectorAll('[data-act]').forEach((b) => {
         b.onclick = () => {
@@ -971,7 +1214,7 @@
       wrap.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => setPanel(b.dataset.open); });
       wrap.querySelector('[data-recdir]').onclick = () => { setPanel(null); send({ type: 'setting:recChooseDir' }); };
       const swBtns = wrap.querySelectorAll('.switch');
-      const swKeys = ['autoEraser', 'showCount', 'winRatio', 'mindWm', 'snapImages'];
+      const swKeys = ['autoEraser', 'showCount', 'winRatio', 'mindWm', 'snapImages', 'showClockBar'];
       swBtns.forEach((b, i) => {
         b.onclick = () => send({ type: 'setting:set', key: swKeys[i], value: !b.classList.contains('on') });
       });
@@ -981,8 +1224,39 @@
       wrap.querySelectorAll('.ticks input').forEach((inp) => {
         inp.onchange = () => send({ type: 'setting:set', key: inp.dataset.key, value: Math.max(0, Math.min(300, Math.round(+inp.value))) });
       });
+      renderShortcutSettings(wrap.querySelector('.kp-section'));
       p.appendChild(wrap);
-      syncWindowHeight();
+      finishPanel();
+      return;
+    }
+
+    if (panelMode === 'mindExport') {
+      head('导图导入与导出');
+      const box = document.createElement('div');
+      box.innerHTML = `
+        <button class="p-row act" data-mexp="pdf"><i class="ti ti-file-type-pdf"></i>导出竖版高清 PDF</button>
+        <button class="p-row act" data-mexp="md"><i class="ti ti-markdown"></i>导出 Markdown (.md，AI 可直接识别)</button>
+        <button class="p-row act" data-mexp="xmind"><i class="ti ti-hierarchy-2"></i>另存为标准 XMind (.xmind)</button>
+        <button class="p-row act" data-mexp="copymd"><i class="ti ti-copy"></i>复制 Markdown 大纲到剪贴板</button>
+        <div class="p-sep"></div>
+        <button class="p-row act" data-mexp="import"><i class="ti ti-file-import"></i>导入 XMind (.xmind) / Markdown (.md)…</button>
+        <div class="p-row"><span>导图 PDF 水印</span><button class="switch${state.settings.mindWm ? ' on' : ''}" data-wm="mind"></button></div>
+      `;
+      box.querySelectorAll('[data-mexp]').forEach((b) => {
+        b.onclick = () => {
+          const act = b.dataset.mexp;
+          setPanel(null);
+          if (act === 'pdf') send({ type: 'mind:exportPdf' });
+          else if (act === 'md') send({ type: 'mind:exportMd' });
+          else if (act === 'xmind') send({ type: 'mind:exportXmind' });
+          else if (act === 'copymd') send({ type: 'mind:copyMd', refocusMain: true });
+          else if (act === 'import') send({ type: 'mind:import', refocusMain: true });
+        };
+      });
+      const wmBtn = box.querySelector('[data-wm="mind"]');
+      if (wmBtn) wmBtn.onclick = () => send({ type: 'setting:set', key: 'mindWm', value: !state.settings.mindWm });
+      p.appendChild(box);
+      finishPanel();
       return;
     }
 
@@ -992,14 +1266,14 @@
       const drawExp = () => {
         p.innerHTML = '';
         head('导出');
-        const mindFmt = o.format === 'mind-pdf';
+        const mindFmt = o.format === 'mind-pdf' || o.format === 'mind-md' || o.format === 'mind-xmind';
         const word = o.format === 'docx';
         const box = document.createElement('div');
         box.innerHTML = `
           <div class="p-row"><span>格式</span><div class="seg" data-k="format">
-            ${[['png', '逐页图片'], ['pdf', 'PDF'], ['docx', 'Word'], ['mind-pdf', '导图PDF']].map(([v, l]) => `<button data-v="${v}" class="${o.format === v ? 'on' : ''}">${l}</button>`).join('')}
+            ${[['png', '逐页图片'], ['pdf', 'PDF'], ['docx', 'Word'], ['mind-pdf', '导图PDF'], ['mind-md', '导图MD'], ['mind-xmind', 'XMind']].map(([v, l]) => `<button data-v="${v}" class="${o.format === v ? 'on' : ''}">${l}</button>`).join('')}
           </div></div>
-          ${mindFmt ? `<div class="p-row"><span>导图水印</span><button class="switch${state.settings.mindWm ? ' on' : ''}" data-wm="mind"></button></div>` : word ? '' : `
+          ${o.format === 'mind-pdf' ? `<div class="p-row"><span>导图水印</span><button class="switch${state.settings.mindWm ? ' on' : ''}" data-wm="mind"></button></div>` : (o.format === 'mind-md' || o.format === 'mind-xmind') ? '' : word ? '' : `
           <div class="p-row"><span>页面</span><div class="seg" data-k="ratio">
             ${[['a4', 'A4'], ['34', '3:4']].map(([v, l]) => `<button data-v="${v}" class="${o.ratio === v ? 'on' : ''}">${l}</button>`).join('')}
           </div></div>
@@ -1039,47 +1313,19 @@
     }
 
     if (panelMode === 'keys') {
-      head('快捷键设置');
-      const tip = document.createElement('div');
-      tip.className = 'p-tip';
-      tip.textContent = '点右侧按键框后按新组合（支持 ⌘ / ⌃ / ⌥ / ⇧）；Delete 清空，Esc 取消。';
-      p.appendChild(tip);
-      const groups = [...new Set((state.shortcuts || []).map((x) => x.g))];
-      groups.forEach((g) => {
-        const gh = document.createElement('div');
-        gh.className = 'kp-g';
-        gh.textContent = g;
-        p.appendChild(gh);
-        state.shortcuts.filter((x) => x.g === g).forEach((x) => {
-          const row = document.createElement('div');
-          row.className = 'kp-row';
-          if (x.isTool) {
-            const txt = x.followKey ? '裸键 ' + x.followKey : (x.inBar ? '未设按键' : (x.inFixed ? '固定槽' : '已隐藏'));
-            row.innerHTML = `<span>${x.label}</span><span class="kb">${txt}</span>`;
-          } else {
-            row.innerHTML = `<span>${x.label}</span><span>${x.changed ? `<button class="kp-reset" title="恢复默认"><i class="ti ti-arrow-back-up"></i></button>` : ''}<button class="kp-key${recordingKeyId === x.id ? ' rec' : ''}${x.combo ? '' : ' none'}">${recordingKeyId === x.id ? '请按组合键…' : (x.labelText || '无')}</button></span>`;
-            const rs = row.querySelector('.kp-reset');
-            if (rs) rs.onclick = () => send({ type: 'key:set', id: x.id, combo: x.def });
-            row.querySelector('.kp-key').onclick = () => {
-              recordingKeyId = recordingKeyId === x.id ? null : x.id;
-              renderPanel();
-            };
-          }
-          p.appendChild(row);
-        });
-      });
-      const allBtn = document.createElement('button');
-      allBtn.className = 'tm-reset';
-      allBtn.textContent = '全部恢复默认';
-      allBtn.onclick = () => { recordingKeyId = null; send({ type: 'key:set', resetAll: true }); };
-      p.appendChild(allBtn);
-      syncWindowHeight();
+      head('快捷键设置（不含工具栏）');
+      const sec = document.createElement('div');
+      sec.className = 'kp-section';
+      renderShortcutSettings(sec);
+      p.appendChild(sec);
+      finishPanel();
     }
   }
 
   function renderAll() {
     hideFastTip();
     $('#offline').hidden = connected && !!state;
+    syncClockBarVisibility();
     if (state) {
       renderTools();
       renderOptions();
@@ -1127,40 +1373,42 @@
     fastTipEl.style.top = top + 'px';
   }
 
-  document.addEventListener('mouseover', (e) => {
-    if (resizing) return;
-    const el = e.target && e.target.closest ? e.target.closest('[title], [data-tip]') : null;
-    if (!el || el === tipTarget) return;
-    if (el.hasAttribute('title')) {
-      const raw = el.getAttribute('title');
-      if (raw) el.dataset.tip = raw;
-      el.removeAttribute('title');
-    }
-    const text = (el.dataset.tip || '').trim();
-    if (!text) { hideFastTip(); return; }
-    tipTarget = el;
-    clearTimeout(tipTimer);
-    const instant = (fastTipEl && fastTipEl.classList.contains('show')) || (performance.now() - tipLastHideAt < 220);
-    if (instant) {
-      showFastTipFor(el);
-    } else {
-      tipTimer = setTimeout(() => {
-        tipTimer = 0;
-        if (tipTarget === el) showFastTipFor(el);
-      }, 120);
-    }
-  }, true);
+  if (!isDocked) {
+    document.addEventListener('mouseover', (e) => {
+      if (resizing) return;
+      const el = e.target && e.target.closest ? e.target.closest('[title], [data-tip]') : null;
+      if (!el || el === tipTarget) return;
+      if (el.hasAttribute('title')) {
+        const raw = el.getAttribute('title');
+        if (raw) el.dataset.tip = raw;
+        el.removeAttribute('title');
+      }
+      const text = (el.dataset.tip || '').trim();
+      if (!text) { hideFastTip(); return; }
+      tipTarget = el;
+      clearTimeout(tipTimer);
+      const instant = (fastTipEl && fastTipEl.classList.contains('show')) || (performance.now() - tipLastHideAt < 220);
+      if (instant) {
+        showFastTipFor(el);
+      } else {
+        tipTimer = setTimeout(() => {
+          tipTimer = 0;
+          if (tipTarget === el) showFastTipFor(el);
+        }, 120);
+      }
+    }, true);
 
-  document.addEventListener('mouseout', (e) => {
-    if (!tipTarget) return;
-    const rel = e.relatedTarget;
-    if (rel && tipTarget.contains(rel)) return;
-    const next = rel && rel.closest ? rel.closest('[title], [data-tip]') : null;
-    if (next && next !== tipTarget) return;
-    hideFastTip();
-  }, true);
-  document.addEventListener('pointerdown', hideFastTip, true);
-  document.addEventListener('mouseleave', hideFastTip);
+    document.addEventListener('mouseout', (e) => {
+      if (!tipTarget) return;
+      const rel = e.relatedTarget;
+      if (rel && tipTarget.contains(rel)) return;
+      const next = rel && rel.closest ? rel.closest('[title], [data-tip]') : null;
+      if (next && next !== tipTarget) return;
+      hideFastTip();
+    }, true);
+    document.addEventListener('pointerdown', hideFastTip, true);
+    document.addEventListener('mouseleave', hideFastTip);
+  }
 
   // 控制器内录制新快捷键（1. 工具槽位单字符裸键 QWER/WASD/数字等；2. 组合快捷键设置）
   const CODE_KEY = { Equal: '=', Minus: '-', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`' };
@@ -1206,12 +1454,39 @@
     const tools = state && Array.isArray(state.tools) ? state.tools : [];
     return tools.some((t) => t && t.action === 'toggleSidebar' && t.code && t.code === e.code);
   }
+  const CTRL_GLOBAL_SHORTCUT_IDS = new Set([
+    'returnHome', 'toggleLaser', 'toggleExam', 'toggleMindSpace', 'toggleBrowser',
+    'openPlayer', 'pdfLibrary', 'toggleRecord',
+    'toggleTimer', 'toggleQuestions',
+    'timerToggleStart', 'timerReset', 'timerToggleMode', 'timerLap', 'timerCopyLaps', 'timerEdit',
+    'newNote', 'insertPdfBoard', 'sendWechat', 'exportMindPDF', 'exportPDF', 'exportImages', 'importFonts',
+  ]);
+  function matchControllerForwardShortcut(e, typing) {
+    if (!e || e.isComposing || !state) return null;
+    const combo = comboOf(e);
+    if (combo) {
+      const sc = (state.shortcuts || []).find((x) => CTRL_GLOBAL_SHORTCUT_IDS.has(x.id) && x.combo === combo);
+      if (sc) return { kind: 'action', action: sc.id };
+    }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey) return null;
+    if (/^Key[A-Z]$/.test(e.code) && e.shiftKey) return null;
+    const tools = Array.isArray(state.tools) ? state.tools : [];
+    const hit = tools.find((t) => t && t.code && t.code === e.code && t.action !== 'toggleSidebar');
+    if (hit) return { kind: 'tool', tool: hit };
+    return null;
+  }
   document.addEventListener('pointerdown', (e) => {
+    if (toolCtxMenu && (!e.target || !toolCtxMenu.contains(e.target))) {
+      closeToolCtxMenu();
+    }
     if (recordingSlotIdx >= 0 && (!e.target || !e.target.closest || !e.target.closest('.slot-key'))) {
       recordingSlotIdx = -1;
       renderTools();
     }
   }, true);
+  window.addEventListener('blur', closeToolCtxMenu);
+  window.addEventListener('resize', closeToolCtxMenu);
+  $('#shell-scroll')?.addEventListener('scroll', closeToolCtxMenu, { passive: true });
   document.addEventListener('keydown', (e) => {
     if (recordingSlotIdx >= 0) {
       e.preventDefault();
@@ -1236,7 +1511,7 @@
       showMiniToast(`快捷按键已改为 ${lbl}`, 800);
       return;
     }
-    if (panelMode === 'keys' && recordingKeyId) {
+    if ((panelMode === 'keys' || panelMode === 'more') && recordingKeyId) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.key === 'Escape') { recordingKeyId = null; renderPanel(); return; }
@@ -1260,18 +1535,52 @@
     }
     if (e.isComposing) return;
     const typing = !!(e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable));
-    if (matchesSidebarShortcut(e, typing)) {
+    // 考场计时器处于待输入时间状态时，即使焦点仍在侧边栏窗口，也直接透传数字/退格/回车/Esc 给计时器
+    if (!typing && state?.examTimer?.editing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (/^[0-9]$/.test(e.key) || e.key === 'Backspace' || e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        send({ type: 'timer:key', key: e.key, refocusMain: e.key === 'Enter' || e.key === 'Escape' });
+        return;
+      }
+    }
+    const fwd = matchControllerForwardShortcut(e, typing);
+    if (fwd) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) {
+        if (fwd.kind === 'action') {
+          send({ type: 'action', action: fwd.action, refocusMain: fwd.action !== 'toggleLaser' && fwd.action !== 'toggleRecord' });
+        } else if (fwd.kind === 'tool') {
+          const t = fwd.tool;
+          const refocusMain = t.id !== 'laser' && t.action !== 'sendWechat' && t.action !== 'switchXmind' && t.action !== 'toggleSidebar' && t.action !== 'toggleRecord';
+          send({ type: 'tool:click', id: t.id, refocusMain, refocusMainBefore: t.action === 'timerEdit' });
+        }
+      }
+      return;
+    }
+    if (!isDocked && matchesSidebarShortcut(e, typing)) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (!e.repeat && api.toggleSidebar) api.toggleSidebar();
       return;
     }
     if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (panelMode) {
+      if (toolCtxMenu) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        closeToolCtxMenu();
+      } else if (panelMode) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         setPanel(null);
-      } else if (api.escape) {
+      } else if (state && state.laserOverlay) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        send({ type: 'action', action: 'toggleLaser', arg: false, refocusMain: false });
+      } else if (!isDocked && api.escape) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
         api.escape();
       }
     }

@@ -1,0 +1,5 @@
+downloads/
+tmp/
+logs/
+tasks.json
+.DS_Store

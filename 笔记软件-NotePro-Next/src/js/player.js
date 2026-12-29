@@ -53,6 +53,23 @@
   let playbackRate = Number(window.Store && window.Store.pref('vpRate')) || 1;
   if (!RATES.includes(playbackRate)) playbackRate = 1;
   let stateChangeCb = null;
+  let pendingSeekSec = null;
+  let pendingAutoPlay = false;
+  let lastVpTimePushAt = 0;
+
+  function pushTimeToSidebar(force) {
+    if (!window.api || !window.api.pushVpTime) return;
+    const now = performance.now();
+    if (!force && now - lastVpTimePushAt < 120) return;
+    lastVpTimePushAt = now;
+    window.api.pushVpTime({
+      active: !!root.open,
+      videoId: currentItem ? currentItem.id : '',
+      currentTime: Number.isFinite(video.currentTime) ? video.currentTime : 0,
+      duration: videoDuration(),
+      playing: state === 'playing',
+    });
+  }
 
   // 双指缩放与平移状态（画面与标注一体锁定同步）
   let view = { x: 0, y: 0, z: 1 };
@@ -746,6 +763,8 @@
 
   function openItem(item) {
     if (!item || !item.url) return false;
+    pendingSeekSec = null;
+    pendingAutoPlay = false;
     currentItem = item;
     rateMenu.hidden = true;
     dragging = false;
@@ -791,8 +810,44 @@
     return true;
   }
 
+  function openAndSeek(item, seconds, autoPlay = true) {
+    if (!item || !item.url) return false;
+    const targetSec = Math.max(0, Number(seconds) || 0);
+    // 已打开同一视频：直接精准跳转并播放，不重载不闪烁
+    if (root.open && currentItem && currentItem.id === item.id && video.readyState >= 1) {
+      stopShuttle();
+      autoClearOnMotion();
+      const dur = videoDuration();
+      const clamped = dur > 0 ? Math.min(Math.max(0, dur - 0.05), targetSec) : targetSec;
+      if (state === 'ready') setState('paused');
+      video.currentTime = clamped;
+      updateProgress(clamped, true);
+      if (autoPlay) play();
+      pushTimeToSidebar(true);
+      return true;
+    }
+    openItem(item);
+    pendingSeekSec = targetSec;
+    pendingAutoPlay = !!autoPlay;
+    if (video.readyState >= 1) {
+      const dur = videoDuration();
+      const clamped = dur > 0 ? Math.min(Math.max(0, dur - 0.05), targetSec) : targetSec;
+      pendingSeekSec = null;
+      const shouldPlay = pendingAutoPlay;
+      pendingAutoPlay = false;
+      setState('paused');
+      video.currentTime = clamped;
+      updateProgress(clamped, true);
+      if (shouldPlay) play();
+      pushTimeToSidebar(true);
+    }
+    return true;
+  }
+
   function close() {
     if (!root.open) return;
+    pendingSeekSec = null;
+    pendingAutoPlay = false;
     stopShuttle();
     clearTimeout(hudTimer);
     clearTimeout(scrollBarTimer);
@@ -813,6 +868,7 @@
     currentItem = null;
     root.close();
     emitState();
+    pushTimeToSidebar(true);
     if (window.MindSpace?.isActive()) {
       document.getElementById('mindspace')?.focus({ preventScroll: true });
     }
@@ -995,13 +1051,33 @@
 
   video.addEventListener('loadedmetadata', () => {
     video.playbackRate = playbackRate;
+    if (pendingSeekSec !== null) {
+      const dur = videoDuration();
+      const clamped = dur > 0 ? Math.min(Math.max(0, dur - 0.05), pendingSeekSec) : pendingSeekSec;
+      const shouldPlay = pendingAutoPlay;
+      pendingSeekSec = null;
+      pendingAutoPlay = false;
+      setState('paused');
+      video.currentTime = clamped;
+      updateProgress(clamped, true);
+      if (shouldPlay) play();
+      pushTimeToSidebar(true);
+      return;
+    }
     updateProgress();
   });
-  video.addEventListener('timeupdate', () => { if (!dragging && !shuttle.dir) updateProgress(); });
+  video.addEventListener('timeupdate', () => {
+    if (!dragging && !shuttle.dir) updateProgress();
+    pushTimeToSidebar(false);
+  });
+  video.addEventListener('seeked', () => pushTimeToSidebar(true));
+  video.addEventListener('play', () => pushTimeToSidebar(true));
+  video.addEventListener('pause', () => pushTimeToSidebar(true));
   video.addEventListener('progress', () => updateProgress());
   video.addEventListener('ended', () => {
     setState('paused');
     updateProgress();
+    pushTimeToSidebar(true);
   });
 
   // 播放器内快捷键挂到 document（仅 root.open 时生效，防止控制器回传焦点到 body 时漏键）
@@ -1116,6 +1192,7 @@
   window.VideoPlayer = {
     active: () => root.open,
     openItem,
+    openAndSeek,
     close,
     handleEscape,
     warmCache,

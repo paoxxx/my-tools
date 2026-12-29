@@ -1,0 +1,19 @@
+{
+  "name": "obsidian-cursor-beacon",
+  "version": "1.0.0",
+  "description": "Highlight blinking cursor with customizable color, active line highlight, pulse ring, and off-screen top/bottom indicator bubbles for Obsidian.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
+  },
+  "devDependencies": {
+    "@codemirror/state": "^6.4.1",
+    "@codemirror/view": "^6.26.0",
+    "@types/node": "^22.0.0",
+    "builtin-modules": "^4.0.0",
+    "esbuild": "^0.25.0",
+    "obsidian": "latest",
+    "typescript": "^5.7.2"
+  }
+}

@@ -113,3 +113,51 @@ export async function openJsonFile() {
   }
   return { ok: false, fallback: true };
 }
+
+export async function saveCsvFile(filename, csvString) {
+  if (isNativeMacApp()) {
+    return await callNative('saveCsv', { filename, content: csvString });
+  }
+  const blob = new Blob(['\uFEFF' + csvString], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return { ok: true };
+}
+
+export async function copyToClipboard(text) {
+  if (isNativeMacApp()) {
+    const res = await callNative('copyText', { text });
+    if (res?.ok) return true;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
+}
+
+// 触发 macOS 触控板原生轻震（齿轮咔哒手感）
+export function triggerHapticTick(style = 'alignment') {
+  if (!isNativeMacApp()) return;
+  try {
+    window.webkit.messageHandlers.nativeBridge.postMessage({
+      action: 'hapticTick',
+      payload: { style },
+    });
+  } catch (_) {}
+}

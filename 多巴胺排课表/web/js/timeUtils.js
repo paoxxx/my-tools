@@ -30,24 +30,33 @@ export function addDays(date, days) {
   return d;
 }
 
-export function getWeekDates(weekStartDate) {
+// 从任意 startDate 起生成连续 count 天（支持任意周几起手的逐天齿轮视图！）
+export function getDayRange(startDate, count = 7) {
   const todayIso = formatDateISO(new Date());
   const dates = [];
-  for (let i = 0; i < 7; i++) {
-    const d = addDays(weekStartDate, i);
+  for (let i = 0; i < count; i++) {
+    const d = addDays(startDate, i);
     const iso = formatDateISO(d);
+    const jsDay = d.getDay(); // 0=周日, 1=周一 ... 6=周六
+    const mondayIdx = jsDay === 0 ? 6 : jsDay - 1; // 0=周一 ... 6=周日
     dates.push({
       date: d,
       iso,
-      weekday: WEEKDAY_NAMES[i],
+      weekday: WEEKDAY_NAMES[mondayIdx],
+      mondayIdx,
       dayNum: d.getDate(),
       month: d.getMonth() + 1,
-      isWeekend: i >= 5,
+      year: d.getFullYear(),
+      isWeekend: mondayIdx >= 5,
       isToday: iso === todayIso,
-      isWeekStart: i === 0,
+      isWeekStart: mondayIdx === 0,
     });
   }
   return dates;
+}
+
+export function getWeekDates(weekStartDate) {
+  return getDayRange(weekStartDate, 7);
 }
 
 // 生成连续多周画布日期（默认上周 + 本周 + 下周 = 21天，可向左右无缝滚动）

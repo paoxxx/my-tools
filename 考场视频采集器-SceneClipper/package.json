@@ -1,0 +1,10 @@
+{
+  "name": "scene-clipper",
+  "version": "1.0.0",
+  "description": "考场视频采集器（Chrome 一键采集 + 本地 FFmpeg 压制/裁剪/静音 + NotePro-Next 场景同步）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "MIT"
+}

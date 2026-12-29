@@ -46,6 +46,10 @@
   root.className = 'tm';
   root.innerHTML = `
     <section class="tm-laps" data-nodrag hidden>
+      <div class="tm-laps-head" hidden>
+        <span class="tm-laps-count"></span>
+        <button type="button" class="tm-laps-copy" title="复制分段计时纯文字（可粘贴到白板或微信）" aria-label="复制分段计时纯文字"><i class="ti ti-copy"></i></button>
+      </div>
       <div class="tm-laps-list"></div>
     </section>
     <button class="tm-laps-toggle" data-nodrag hidden title="展开分圈记录" aria-label="展开分圈记录"><i class="ti ti-chevron-up"></i></button>
@@ -150,9 +154,12 @@
   }
 
   /* ---------- 计时逻辑 ---------- */
-  let running = false, t0 = 0, base = cfg.mode === 'down' ? cfg.dur : 0, timer = null, shown = '', editing = false, doneT = 0;
+  let running = false, t0 = 0, base = cfg.mode === 'down' ? cfg.dur : 0, timer = null, shown = '', editing = false, doneT = 0, editStartedAt = 0;
   let countdownStarted = false, reminderMinute = 0;
   let laps = [], lapElapsed = 0, lapStarted = 0, lastLapElapsed = 0, lapsOpen = false;
+  function notifyChange() {
+    document.dispatchEvent(new CustomEvent('notepro-timer-change'));
+  }
   const cur = () => {
     if (!running) return base;
     const d = (Date.now() - t0) / 1000;
@@ -218,9 +225,7 @@
     const top = host.getBoundingClientRect().top;
     panel.style.setProperty('--lap-max', Math.max(32, top - 20) + 'px');
   }
-  function renderLaps() {
-    const list = $('.tm-laps-list');
-    list.innerHTML = '';
+  function lapExtremes() {
     let shortest = -1, longest = -1;
     if (laps.length > 1) {
       const values = laps.map((lap) => lap.duration);
@@ -228,6 +233,56 @@
       longest = values.indexOf(Math.max(...values));
       if (values[shortest] === values[longest]) shortest = longest = -1;
     }
+    return { shortest, longest };
+  }
+  function formatLapsText() {
+    if (!laps.length) return '';
+    const { shortest, longest } = lapExtremes();
+    return laps.map((lap, index) => {
+      const tag = index === shortest ? '（最短）' : (index === longest ? '（最长）' : '');
+      return `分段 ${index + 1}  ${fmtLap(lap.duration)}${tag}`;
+    }).join('\n');
+  }
+  let copyAckTimer = 0;
+  async function copyLapsText() {
+    const text = formatLapsText();
+    if (!text) return { ok: false, count: 0, text: '' };
+    let copied = false;
+    try {
+      if (window.api && window.api.writeClipText) {
+        copied = !!(await window.api.writeClipText(text));
+      }
+    } catch { /* 回退浏览器剪贴板 */ }
+    if (!copied && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      } catch { /* 忽略 */ }
+    }
+    if (copied) {
+      const btn = $('.tm-laps-copy');
+      if (btn) {
+        btn.classList.add('copied');
+        const ic = btn.querySelector('i');
+        if (ic) ic.className = 'ti ti-check';
+        clearTimeout(copyAckTimer);
+        copyAckTimer = setTimeout(() => {
+          btn.classList.remove('copied');
+          const icon = btn.querySelector('i');
+          if (icon) icon.className = 'ti ti-copy';
+        }, 1200);
+      }
+    }
+    return { ok: copied, count: laps.length, text };
+  }
+  function renderLaps() {
+    const list = $('.tm-laps-list');
+    const head = $('.tm-laps-head');
+    const countEl = $('.tm-laps-count');
+    if (head) head.hidden = laps.length === 0;
+    if (countEl) countEl.textContent = laps.length ? `共 ${laps.length} 段` : '';
+    list.innerHTML = '';
+    const { shortest, longest } = lapExtremes();
     laps.forEach((lap, index) => {
       const row = document.createElement('div');
       row.className = 'tm-lap-row';
@@ -246,6 +301,7 @@
       renderLaps();
       requestAnimationFrame(() => { sizeLapPanel(); $('.tm-laps-list').scrollTop = 0; });
     }
+    notifyChange();
   }
   function clearLaps() {
     laps = []; lapElapsed = 0; lapStarted = 0; lastLapElapsed = 0;
@@ -260,31 +316,35 @@
     lastLapElapsed = total;
     renderLaps();
     updateLapToggle();
+    notifyChange();
   }
   function stopTick() { clearInterval(timer); timer = null; }
   function clearDone() { clearTimeout(doneT); lcd.classList.remove('done'); }
   function start() {
+    if (editing) endEdit(true);
     if (cfg.mode === 'down' && base <= 0) { base = cfg.dur; clearLaps(); }
     clearDone();
     setLapsOpen(false);
     countdownStarted = cfg.mode === 'down';
     running = true; t0 = Date.now(); lapStarted = performance.now();
     stopTick(); timer = setInterval(tick, 100);
-    setIcons(); show(true);
+    setIcons(); show(true); notifyChange();
   }
-  function pause() { base = cur(); lapElapsed = lapNow(); running = false; stopTick(); setIcons(); show(true); }
+  function pause() { base = cur(); lapElapsed = lapNow(); running = false; stopTick(); setIcons(); show(true); notifyChange(); }
   function reset() {
+    if (editing) endEdit(false);
     running = false; stopTick(); clearDone();
     countdownStarted = false;
     base = cfg.mode === 'down' ? cfg.dur : 0;
     clearLaps();
-    setIcons(); show(true);
+    setIcons(); show(true); notifyChange();
   }
   function tick() {
     if (cfg.mode === 'down' && cur() <= 0) {
       lapElapsed = lapNow(); running = false; countdownStarted = false; base = 0; stopTick(); setIcons(); show(true);
       lcd.classList.add('done');
       doneT = setTimeout(() => lcd.classList.remove('done'), 6000);
+      notifyChange();
       return;
     }
     if (cfg.mode === 'up' && cur() >= 5999) { pause(); return; }
@@ -293,15 +353,49 @@
 
   /* ---------- 输入时间 ---------- */
   function drawTyped() { const v = inp.value; drawDigits(('0000' + v).slice(-4)); }
-  function startEdit() {
-    if (editing || running || cfg.mode !== 'down') return;
-    editing = true; lcd.classList.add('edit');
-    inp.value = ''; drawTyped();
-    inp.focus();
+  function focusEditInput() {
+    if (!editing) return;
+    try { inp.focus({ preventScroll: true }); } catch { try { inp.focus(); } catch {} }
+  }
+  function startEdit(opts = {}) {
+    if (editing) {
+      focusEditInput();
+      return;
+    }
+    // 从侧边栏「设置时间」进入时，无论当前是否正在计时或处于正计时，都自动暂停并切到倒计时待输入态
+    if (opts.forceMode || opts.fromRemote) {
+      if (running) pause();
+      if (cfg.mode !== 'down') {
+        cfg.mode = 'down';
+        persist();
+        countdownStarted = false;
+        base = cfg.dur;
+        clearLaps();
+        setIcons();
+      }
+      if (window.Float && !window.Float.isVisible('timer')) window.Float.show('timer');
+    } else if (running || cfg.mode !== 'down') {
+      return;
+    }
+    clearDone();
+    setLapsOpen(false);
+    editing = true;
+    editStartedAt = performance.now();
+    lcd.classList.add('edit');
+    root.classList.add('editing');
+    dots.forEach((d) => d.classList.add('on'));
+    inp.value = '';
+    drawTyped();
+    focusEditInput();
+    requestAnimationFrame(focusEditInput);
+    setTimeout(focusEditInput, 60);
+    notifyChange();
   }
   function endEdit(ok) {
     if (!editing) return;
-    editing = false; lcd.classList.remove('edit');
+    editing = false;
+    lcd.classList.remove('edit');
+    root.classList.remove('editing');
     const v = inp.value.replace(/\D/g, '').slice(-4);
     inp.value = '';
     if (ok && v) {
@@ -309,24 +403,84 @@
       if (total > 0) { cfg.dur = Math.min(5999, total); base = cfg.dur; countdownStarted = false; persist(); }
     }
     show(true);
+    notifyChange();
   }
-  inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(-4); drawTyped(); });
+  function handleEditKey(key) {
+    if (!editing) return false;
+    if (/^[0-9]$/.test(key)) {
+      inp.value = (inp.value + key).replace(/\D/g, '').slice(-4);
+      drawTyped();
+      notifyChange();
+      return true;
+    }
+    if (key === 'Backspace') {
+      inp.value = inp.value.slice(0, -1);
+      drawTyped();
+      notifyChange();
+      return true;
+    }
+    if (key === 'Enter') {
+      endEdit(true);
+      try { inp.blur(); } catch {}
+      return true;
+    }
+    if (key === 'Escape') {
+      endEdit(false);
+      try { inp.blur(); } catch {}
+      return true;
+    }
+    return false;
+  }
+  inp.addEventListener('input', () => {
+    inp.value = inp.value.replace(/\D/g, '').slice(-4);
+    drawTyped();
+    notifyChange();
+  });
   inp.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); endEdit(true); inp.blur(); }
-    else if (e.key === 'Escape') { e.preventDefault(); endEdit(false); inp.blur(); }
+    if (e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); endEdit(true); inp.blur(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); endEdit(false); inp.blur(); return; }
     e.stopPropagation();
   });
-  inp.addEventListener('blur', () => endEdit(true));
-  lcd.addEventListener('click', startEdit);
+  inp.addEventListener('blur', () => {
+    if (!editing) return;
+    // 跨窗口聚焦切换瞬间允许短时失焦，避免刚点侧边栏「设置时间」就退出闪动待输入态
+    if (performance.now() - editStartedAt < 350) {
+      setTimeout(focusEditInput, 20);
+      return;
+    }
+    endEdit(true);
+  });
+  // 计时器处于待输入时间状态时，在捕获阶段优先接管数字/退格/回车/Esc，防止被工具栏数字快捷键拦截
+  document.addEventListener('keydown', (e) => {
+    if (!editing || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target === inp) return;
+    if (handleEditKey(e.key)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  lcd.addEventListener('click', () => startEdit({ forceMode: false }));
 
   /* ---------- 按钮 ---------- */
+  function toggleMode() {
+    if (editing) endEdit(false);
+    cfg.mode = cfg.mode === 'down' ? 'up' : 'down';
+    persist();
+    reset();
+  }
+  function handleLapAction() {
+    if (running) markLap();
+    else if (laps.length > 0) setLapsOpen(!lapsOpen);
+  }
   $('.tm-go').onclick = () => { if (running) pause(); else start(); };
   $('.tm-rs').onclick = reset;
-  $('.tm-md').onclick = () => {
-    cfg.mode = cfg.mode === 'down' ? 'up' : 'down';
-    persist(); reset();
-  };
+  $('.tm-md').onclick = toggleMode;
   $('.tm-lp').onclick = markLap;
+  $('.tm-laps-copy').onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    copyLapsText();
+  };
   root.addEventListener('contextmenu', openSettingsMenu);
   // 展开按钮位于可拖动悬浮层的边缘；用整条上沿作为点击热区，避免点击被拖动手势抢走。
   root.addEventListener('click', (e) => {
@@ -344,11 +498,45 @@
   function apply() {
     root.style.setProperty('--sh', rgb(cfg.shell));
     root.style.setProperty('--light', cfg.light);
+    root.style.setProperty('--light-rgb', rgb(cfg.light));
     root.classList.toggle('lightshell', cfg.shell === '#FFFFFF' || cfg.shell === '#FFD60A');
   }
   window.addEventListener('resize', sizeLapPanel);
 
+  /* ---------- 对外联动 API（供侧边栏控制器按钮联动） ---------- */
+  window.Timer = {
+    getState: () => ({
+      visible: !!(window.Float && window.Float.isVisible('timer')),
+      running,
+      mode: cfg.mode,
+      dur: cfg.dur,
+      editing,
+      typed: editing ? inp.value : '',
+      lapsOpen,
+      lapCount: laps.length,
+    }),
+    isEditing: () => editing,
+    toggleStart: () => { if (running) pause(); else start(); },
+    reset,
+    toggleMode,
+    lap: handleLapAction,
+    toggleLaps: () => setLapsOpen(!lapsOpen),
+    startEdit: (opts) => startEdit(Object.assign({ forceMode: true }, opts || {})),
+    toggleEdit: (opts) => {
+      if (editing) {
+        if (inp.value) endEdit(true);
+        else endEdit(false);
+      } else {
+        startEdit(Object.assign({ forceMode: true }, opts || {}));
+      }
+    },
+    handleEditKey,
+    endEdit,
+    getLapsText: formatLapsText,
+    copyLapsText,
+  };
+
   /* ---------- 挂到悬浮层 ---------- */
   persist(); apply(); setIcons(); show(true);
-  window.Float.create('timer', { content: root, w: 270, aspect: 0.59, minW: 170, em: 32, layer: 10, cls: 'fp-timer', contain: true, outsetBottomRatio: 0.18, onResize: sizeLapPanel, onHide: () => { setLapsOpen(false); closeSettingsMenu(); } });
+  window.Float.create('timer', { content: root, w: 270, aspect: 0.59, minW: 170, em: 32, layer: 10, cls: 'fp-timer', contain: true, outsetBottomRatio: 0.18, onResize: sizeLapPanel, onHide: () => { if (editing) endEdit(false); setLapsOpen(false); closeSettingsMenu(); notifyChange(); }, onShow: () => { notifyChange(); } });
 })();

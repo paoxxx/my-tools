@@ -82,7 +82,7 @@ static NSDictionary *request(NSDictionary *q) {
     double w = box.size.width, h = box.size.height;
     if (page.rotation % 180) { double t = w; w = h; h = t; }
     if (!isfinite(w) || !isfinite(h) || w < 1 || h < 1) return failure(@"页面尺寸无效");
-    double edge = MIN(4096, MAX(128, [q[@"size"] doubleValue]));
+    double edge = MIN(6144, MAX(128, [q[@"size"] doubleValue]));
     double scale = edge / MAX(w, h);
     size_t width = MAX(1, round(w * scale)), height = MAX(1, round(h * scale));
     CGColorSpaceRef color = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);

@@ -1140,6 +1140,7 @@
       structure: 'right', // 'right' 向右逻辑图 | 'balanced' 左右思维导图
       alignSiblings: false, // 默认取消同级主题对齐：子节点紧跟各自父节点宽度展开
       font: 'sans',
+      relations: [],
       root: {
         id: nid(),
         text: '中心主题',
@@ -1149,6 +1150,7 @@
   }
   function isDefaultFullMind(mind) {
     if (!mind || !mind.root) return true;
+    if (Array.isArray(mind.relations) && mind.relations.length > 0) return false;
     const r = mind.root;
     if (r.text !== '中心主题') return false;
     const ch = r.children || [];
@@ -1190,11 +1192,24 @@
     const ex = right ? b.x : b.x + b.w;
     const ey = b.y + b.h / 2;
     if (a.level === 0) {
-      const stub = right ? 10 : -10;
-      const sx1 = sx + stub;
-      const c1x = sx1 + (ex - sx1) * 0.48;
-      const c2x = sx1 + (ex - sx1) * 0.42;
-      return `M${r2(sx)},${r2(sy)} L${r2(sx1)},${r2(sy)} C${r2(c1x)},${r2(sy)} ${r2(c2x)},${r2(ey)} ${r2(ex)},${r2(ey)}`;
+      // 原版 XMind 高直度逻辑连线：短平柄汇聚 → 挺拔直斜线 → 紧凑圆角拐弯 → 水平入线
+      const sgX = right ? 1 : -1;
+      const stub = 8;
+      const tx = sx + sgX * stub;
+      const dy = ey - sy;
+      if (Math.abs(dy) < 0.8) return `M${r2(sx)},${r2(sy)} H${r2(ex)}`;
+      const spanX = Math.abs(ex - tx);
+      const bendDx = Math.max(12, spanX * 0.56);
+      const bx = tx + sgX * bendDx;
+      const entryDx = Math.abs(ex - bx);
+      const vx = bx - tx;
+      const vy = ey - sy;
+      const segLen = Math.hypot(vx, vy);
+      const rad = Math.min(22, segLen * 0.38, entryDx * 0.88, Math.abs(dy) * 0.72);
+      const p1x = bx - (vx / segLen) * rad;
+      const p1y = ey - (vy / segLen) * rad;
+      const p2x = bx + sgX * rad;
+      return `M${r2(sx)},${r2(sy)} L${r2(tx)},${r2(sy)} L${r2(p1x)},${r2(p1y)} Q${r2(bx)},${r2(ey)} ${r2(p2x)},${r2(ey)} L${r2(ex)},${r2(ey)}`;
     }
     const stem = right ? 13 : -13;
     const spx = sx + stem;
@@ -1205,6 +1220,66 @@
     const sgY = dy > 0 ? 1 : -1;
     const sgX = right ? 1 : -1;
     return `M${r2(sx)},${r2(sy)} H${r2(spx)} V${r2(ey - sgY * rad)} Q${r2(spx)},${r2(ey)} ${r2(spx + sgX * rad)},${r2(ey)} H${r2(ex)}`;
+  }
+
+  // 计算矩形中心沿方向 (tx, ty) 射出与外扩边界的交点（用于原版 XMind 联系锚点自动贴边）
+  function boxEdgePoint(box, tx, ty, pad = 2) {
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    const hw = box.w / 2 + pad;
+    const hh = box.h / 2 + pad;
+    const dx = tx - cx;
+    const dy = ty - cy;
+    if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return { x: r2(cx + hw), y: r2(cy) };
+    const sx = Math.abs(dx) > 0.001 ? hw / Math.abs(dx) : Infinity;
+    const sy = Math.abs(dy) > 0.001 ? hh / Math.abs(dy) : Infinity;
+    const t = Math.min(sx, sy);
+    return { x: r2(cx + dx * t), y: r2(cy + dy * t) };
+  }
+
+  // 计算主题间「联系」三次贝塞尔曲线几何（支持钢笔双控制柄自定义曲度）
+  function computeRelationGeometry(rel, boxMap) {
+    if (!rel || !boxMap) return null;
+    const a = boxMap.get(rel.fromId);
+    const b = boxMap.get(rel.toId);
+    if (!a || !b || a.id === b.id) return null;
+    const acx = a.x + a.w / 2, acy = a.y + a.h / 2;
+    const bcx = b.x + b.w / 2, bcy = b.y + b.h / 2;
+    const vdx = bcx - acx, vdy = bcy - acy;
+    const dist = Math.max(1, Math.hypot(vdx, vdy));
+    const ux = vdx / dist, uy = vdy / dist;
+    // 默认给出自然优美的弯弧偏移，贴合原版 XMind 初始联系形态
+    const arc = Math.max(38, Math.min(110, dist * 0.32));
+    const nx = -uy, ny = ux;
+    const hasCp1 = rel.cp1 && Number.isFinite(rel.cp1.dx) && Number.isFinite(rel.cp1.dy);
+    const hasCp2 = rel.cp2 && Number.isFinite(rel.cp2.dx) && Number.isFinite(rel.cp2.dy);
+    const cp1Off = hasCp1
+      ? { dx: rel.cp1.dx, dy: rel.cp1.dy }
+      : { dx: r2(ux * dist * 0.28 + nx * arc), dy: r2(uy * dist * 0.28 + ny * arc) };
+    const cp2Off = hasCp2
+      ? { dx: rel.cp2.dx, dy: rel.cp2.dy }
+      : { dx: r2(-ux * dist * 0.28 + nx * arc), dy: r2(-uy * dist * 0.28 + ny * arc) };
+
+    const p0 = boxEdgePoint(a, acx + cp1Off.dx, acy + cp1Off.dy, 2);
+    const p3 = boxEdgePoint(b, bcx + cp2Off.dx, bcy + cp2Off.dy, 4);
+    const c1 = { x: r2(p0.x + cp1Off.dx), y: r2(p0.y + cp1Off.dy) };
+    const c2 = { x: r2(p3.x + cp2Off.dx), y: r2(p3.y + cp2Off.dy) };
+    const d = `M${p0.x},${p0.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p3.x},${p3.y}`;
+    // 三次贝塞尔中点 t = 0.5
+    const mid = {
+      x: r2(0.125 * p0.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p3.x),
+      y: r2(0.125 * p0.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p3.y),
+    };
+    // 末端切线方向（用于绘制箭头）
+    let tx = p3.x - c2.x, ty = p3.y - c2.y;
+    if (Math.hypot(tx, ty) < 1) { tx = p3.x - p0.x; ty = p3.y - p0.y; }
+    const tlen = Math.max(0.001, Math.hypot(tx, ty));
+    const ax = tx / tlen, ay = ty / tlen;
+    const alen = 9.5, aw = 5.2;
+    const bx1 = r2(p3.x - ax * alen + (-ay) * aw), by1 = r2(p3.y - ay * alen + ax * aw);
+    const bx2 = r2(p3.x - ax * alen - (-ay) * aw), by2 = r2(p3.y - ay * alen - ax * aw);
+    const arrowD = `M${bx1},${by1} L${p3.x},${p3.y} L${bx2},${by2}`;
+    return { p0, p3, c1, c2, cp1Off, cp2Off, d, mid, arrowD };
   }
   function layoutFullMind(mind) {
     const data = mind && mind.root ? mind : newFullMind();
@@ -1243,7 +1318,7 @@
       return res;
     };
     const vgapOf = (level) => (level === 0 ? 20 : level === 1 ? 11 : 6);
-    const hgapOf = (level) => (skin.sketch ? (level === 0 ? 64 : level === 1 ? 38 : 30) : (level === 0 ? 54 : level === 1 ? 30 : 24));
+    const hgapOf = (level) => (skin.sketch ? (level === 0 ? 72 : level === 1 ? 38 : 30) : (level === 0 ? 68 : level === 1 ? 30 : 24));
     const hcache = new Map();
     const subtreeH = (node, level) => {
       if (hcache.has(node)) return hcache.get(node);
@@ -1443,6 +1518,136 @@
       }
     }
 
+    // 主题间「联系（Relationship）」图层（位于主题上方，支持虚线箭头、选中光晕、原版钢笔双控制柄与标签文字）
+    const rels = Array.isArray(mind && mind.relations) ? mind.relations : [];
+    if (rels.length) {
+      const boxMap = new Map(m.boxes.map((b) => [b.id, b]));
+      const selRelId = !opt.exportMode ? (opt.selRelId || '') : '';
+      const relSvg = document.createElementNS(SVGNS, 'svg');
+      relSvg.setAttribute('width', Math.max(1, m.w));
+      relSvg.setAttribute('height', Math.max(1, m.h));
+      relSvg.className.baseVal = 'fm-rel-svg';
+      relSvg.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:8';
+
+      for (const rel of rels) {
+        const geo = computeRelationGeometry(rel, boxMap);
+        if (!geo) continue;
+        const isSel = !opt.exportMode && selRelId === rel.id;
+        const strokeCol = rel.color || '#4A90E2';
+        const g = document.createElementNS(SVGNS, 'g');
+        g.setAttribute('class', 'fm-rel-group' + (isSel ? ' sel' : ''));
+        g.dataset.relId = rel.id;
+
+        // 选中态外层浅蓝柔光带（1:1 复刻原版 XMind 选中联系效果）
+        if (isSel) {
+          const halo = document.createElementNS(SVGNS, 'path');
+          halo.setAttribute('class', 'fm-rel-halo');
+          halo.setAttribute('d', geo.d);
+          halo.setAttribute('fill', 'none');
+          halo.setAttribute('stroke', 'rgba(76, 166, 255, 0.36)');
+          halo.setAttribute('stroke-width', '11');
+          halo.setAttribute('stroke-linecap', 'round');
+          g.appendChild(halo);
+        }
+
+        // 透明加宽命中热区（方便点击选中与双击改字）
+        if (!opt.exportMode) {
+          const hit = document.createElementNS(SVGNS, 'path');
+          hit.setAttribute('class', 'fm-rel-hit');
+          hit.dataset.relId = rel.id;
+          hit.setAttribute('d', geo.d);
+          hit.setAttribute('fill', 'none');
+          hit.setAttribute('stroke', 'transparent');
+          hit.setAttribute('stroke-width', '16');
+          hit.setAttribute('stroke-linecap', 'round');
+          hit.style.pointerEvents = 'stroke';
+          hit.style.cursor = 'pointer';
+          g.appendChild(hit);
+        }
+
+        const line = document.createElementNS(SVGNS, 'path');
+        line.setAttribute('class', 'fm-rel-line');
+        line.setAttribute('d', geo.d);
+        line.setAttribute('fill', 'none');
+        line.setAttribute('stroke', isSel ? '#4CA6FF' : strokeCol);
+        line.setAttribute('stroke-width', '2.2');
+        line.setAttribute('stroke-dasharray', '6.5 4.5');
+        line.setAttribute('stroke-linecap', 'round');
+        g.appendChild(line);
+
+        const arrow = document.createElementNS(SVGNS, 'path');
+        arrow.setAttribute('class', 'fm-rel-arrow');
+        arrow.setAttribute('d', geo.arrowD);
+        arrow.setAttribute('fill', 'none');
+        arrow.setAttribute('stroke', isSel ? '#4CA6FF' : strokeCol);
+        arrow.setAttribute('stroke-width', '2.2');
+        arrow.setAttribute('stroke-linecap', 'round');
+        arrow.setAttribute('stroke-linejoin', 'round');
+        g.appendChild(arrow);
+
+        // 选中时显示原版钢笔控制柄（切线 + 起终点圆点 + 双蓝色小方块曲度手柄）
+        if (isSel) {
+          const tan1 = document.createElementNS(SVGNS, 'line');
+          tan1.setAttribute('class', 'fm-rel-tan fm-rel-tan1');
+          tan1.setAttribute('x1', geo.p0.x); tan1.setAttribute('y1', geo.p0.y);
+          tan1.setAttribute('x2', geo.c1.x); tan1.setAttribute('y2', geo.c1.y);
+          tan1.setAttribute('stroke', '#58B4FF');
+          tan1.setAttribute('stroke-width', '1.4');
+          g.appendChild(tan1);
+
+          const tan2 = document.createElementNS(SVGNS, 'line');
+          tan2.setAttribute('class', 'fm-rel-tan fm-rel-tan2');
+          tan2.setAttribute('x1', geo.p3.x); tan2.setAttribute('y1', geo.p3.y);
+          tan2.setAttribute('x2', geo.c2.x); tan2.setAttribute('y2', geo.c2.y);
+          tan2.setAttribute('stroke', '#58B4FF');
+          tan2.setAttribute('stroke-width', '1.4');
+          g.appendChild(tan2);
+
+          for (const [cls, pt] of [['fm-rel-end1', geo.p0], ['fm-rel-end2', geo.p3]]) {
+            const dot = document.createElementNS(SVGNS, 'circle');
+            dot.setAttribute('class', 'fm-rel-end ' + cls);
+            dot.setAttribute('cx', pt.x); dot.setAttribute('cy', pt.y); dot.setAttribute('r', '4.8');
+            dot.setAttribute('fill', '#4CA6FF');
+            dot.setAttribute('stroke', '#FFFFFF');
+            dot.setAttribute('stroke-width', '2');
+            g.appendChild(dot);
+          }
+
+          for (const [which, pt] of [['cp1', geo.c1], ['cp2', geo.c2]]) {
+            const sq = document.createElementNS(SVGNS, 'rect');
+            sq.setAttribute('class', 'fm-rel-cp fm-rel-' + which);
+            sq.dataset.relId = rel.id;
+            sq.dataset.cp = which;
+            sq.setAttribute('x', r2(pt.x - 5));
+            sq.setAttribute('y', r2(pt.y - 5));
+            sq.setAttribute('width', '10');
+            sq.setAttribute('height', '10');
+            sq.setAttribute('rx', '1.5');
+            sq.setAttribute('fill', '#4CA6FF');
+            sq.setAttribute('stroke', '#FFFFFF');
+            sq.setAttribute('stroke-width', '2');
+            sq.style.pointerEvents = 'all';
+            sq.style.cursor = 'grab';
+            g.appendChild(sq);
+          }
+        }
+
+        relSvg.appendChild(g);
+
+        // 联系中点文字标签（默认留空不显示，用户主动输入文字时才展示）
+        const textVal = rel.text == null ? '' : String(rel.text);
+        if (textVal.trim()) {
+          const lb = document.createElement('div');
+          lb.className = 'fm-rel-label' + (isSel ? ' sel' : '');
+          lb.dataset.relId = rel.id;
+          lb.style.cssText = `position:absolute;left:${geo.mid.x}px;top:${geo.mid.y}px;transform:translate(-50%,-50%);z-index:9;padding:2px 7px;border-radius:5px;font-size:13px;font-weight:500;line-height:1.3;color:#1A1A1A;white-space:nowrap;`;
+          lb.textContent = textVal;
+          stage.appendChild(lb);
+        }
+      }
+      stage.appendChild(relSvg);
+    }
+
     if (container) container.appendChild(stage);
     return { stage, layout: m };
   }
@@ -1468,7 +1673,7 @@
     computeLayout, findAnchor, strokeAnchorY, anchorStroke, absPoints, repairAnchors,
     strokePathD, makeStrokeEl, pagesNeeded, renderLockedBlock, newDoc, SVGNS,
     setCustomFonts, loadCustomFont, MIND_SKINS, mindFont, mindLayout, renderMind, newMind, mindFitView, mindView, mdToTree, looksLikeMarkdown, parseMindOutline, mindMarkdown,
-    newFullMind, isDefaultFullMind, hasFullMindContent, countMindDescendants, layoutFullMind, renderFullMind,
+    newFullMind, isDefaultFullMind, hasFullMindContent, countMindDescendants, layoutFullMind, renderFullMind, computeRelationGeometry,
     MARGINS, setMargin, anchorImage, imageTop, renderImage, layoutImageBox, anchorNote, noteTop, renderNote,
   };
 })();

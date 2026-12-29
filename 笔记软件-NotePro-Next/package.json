@@ -1,7 +1,7 @@
 {
   "name": "notepro-next",
   "productName": "NotePro-Next",
-  "version": "2.29.3-next.0",
+  "version": "2.50.0-next.0",
   "description": "上课板书、申论批改、自媒体笔记一体的笔记软件",
   "main": "main.js",
   "private": true,
@@ -19,6 +19,12 @@
     "test:sketch": "electron scripts/test-sketch.cjs",
     "test:article": "electron scripts/test-article.cjs",
     "test:v218": "electron scripts/test-v218.cjs",
+    "test:v230": "electron scripts/test-v230.cjs",
+    "test:laser": "electron scripts/test-global-laser.cjs",
+    "test:lessons": "electron scripts/test-lessons-sidebar.cjs",
+    "test:switch": "electron scripts/test-surface-switching.cjs",
+    "test:exam-timer": "electron scripts/test-exam-timer-sync.cjs",
+    "test:xmind-storage": "electron scripts/test-xmind-storage.cjs",
     "check": "node scripts/verify-isolation.js",
     "backup": "bash scripts/create-backup.sh"
   },

@@ -1,0 +1,24 @@
+{
+  "auth_mode": "app_token",
+  "app_id": "",
+  "access_token": "",
+  "api_key": "",
+  "resource_id": "volc.seedasr.sauc.duration",
+  "ws_url": "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_nostream",
+  "enable_itn": true,
+  "enable_punc": true,
+  "enable_ddc": false,
+  "browser_cookies": "chrome",
+  "douyin_cookie": "",
+  "xiaohongshu_cookie": "",
+  "bilibili_cookie": "",
+  "library_root": "",
+  "pause_threshold_ms": 1200,
+  "target_para_chars": 180,
+  "max_para_chars": 280,
+  "save_metadata_header": true,
+  "auto_platform_folder": true,
+  "pinned_folders": [
+    "⭐️收藏"
+  ]
+}

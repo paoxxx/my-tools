@@ -21,3 +21,10 @@ versions/
 *.mp3
 *.mp4
 分句录音器/工程/
+视频转文字-VideoTranscript/config.json
+视频转文字-VideoTranscript/文稿库/
+视频转文字-VideoTranscript/.meta/
+视频转文字-VideoTranscript/.tmp/
+视频转文字-VideoTranscript/logs/
+双轨剪辑助手/02-导出成品/
+双轨剪辑助手/app/cache/

@@ -7,6 +7,18 @@ ZIP="$(ls "$DIR"/build/electron-v*-darwin-arm64.zip 2>/dev/null | head -1)"
 SRC_APP="$DIR/node_modules/electron/dist/Electron.app"
 
 echo "正在安装到：$APP"
+# 覆盖 .app 前先优雅退出正在运行的旧 NotePro-Next 与伴生控制器，避免旧主进程与新页面/新控制器混跑假死（严禁触碰原版 Note Pro）
+osascript -e 'tell application "NotePro-Next" to quit' -e 'tell application "NotePro-Next 控制器" to quit' 2>/dev/null || true
+for _ in 1 2 3 4 5; do
+  if ! pgrep -f '/Applications/NotePro-Next\.app/Contents/MacOS/NotePro-Next' >/dev/null 2>&1 \
+     && ! pgrep -f '/Applications/NotePro-Next 控制器\.app/Contents/MacOS/NotePro-Next-Controller' >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.35
+done
+pkill -9 -f '/Applications/NotePro-Next 控制器\.app/Contents/MacOS/NotePro-Next-Controller' 2>/dev/null || true
+pkill -9 -f '/Applications/NotePro-Next\.app/Contents/MacOS/NotePro-Next' 2>/dev/null || true
+sleep 0.2
 rm -rf "$APP"
 if [ -n "$ZIP" ]; then
   TMPX="$(mktemp -d)"

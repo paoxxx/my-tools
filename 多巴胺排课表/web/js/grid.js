@@ -1,4 +1,4 @@
-// 7列单周精细日程表 + 8色2小时时间专享彩虹(08:30–23:30，支持档内淡化与跨档过渡) + 大字时钟底纹时间区 + 纵向多周日历地图
+// 横向21天齿轮缓冲排课表 + Apple 日历风格连续整月视图（周一至周日）渲染引擎
 import {
   TIME_RAINBOW_BLOCKS,
   PRIME_START_MIN,
@@ -7,7 +7,7 @@ import {
   buildContinuousRainbowCss,
 } from './palette.js';
 import {
-  getWeekDates,
+  getDayRange,
   formatWeekRange,
   minutesToTime,
   minutesToPx,
@@ -26,14 +26,35 @@ const STATUS_LABELS = {
   canceled: '请假',
 };
 
-// 生成某一天内时间段色带（不常用灰底 + 8档每2小时彩虹色带）
+export const BUFFER_DAYS = 7; // 左右各预渲染 7 天，共 21 天连续齿轮缓冲轨道
+let currentColWidth = 150;
+
+export function getGearColWidth() {
+  const vp = document.getElementById('dayColumnsViewport') || document.getElementById('dayHeadersViewport');
+  const vpW = vp ? vp.clientWidth : Math.max(700, window.innerWidth - 76);
+  currentColWidth = Math.max(100, vpW / 7);
+  return currentColWidth;
+}
+
+export function applyGearTransform(offsetPx = 0, withTransition = false) {
+  const headersTrack = document.getElementById('dayHeaders');
+  const colsTrack = document.getElementById('dayColumns');
+  if (!headersTrack || !colsTrack) return;
+  const baseShift = BUFFER_DAYS * currentColWidth;
+  const x = -(baseShift + offsetPx);
+  headersTrack.classList.toggle('is-snapping', withTransition);
+  colsTrack.classList.toggle('is-snapping', withTransition);
+  const t = `translate3d(${x}px, 0, 0)`;
+  headersTrack.style.transform = t;
+  colsTrack.style.transform = t;
+}
+
 function buildTimeBands(startHour, endHour, hourHeight, isAxis = false) {
   const minDay = startHour * 60;
   const maxDay = endHour * 60;
   const frag = document.createDocumentFragment();
   const baseClass = isAxis ? 'axis-band' : 'col-time-band';
 
-  // 早间不常用灰色时段：startHour:00 -> 08:30
   if (minDay < PRIME_START_MIN) {
     const segEnd = Math.min(maxDay, PRIME_START_MIN);
     if (segEnd > minDay) {
@@ -47,7 +68,6 @@ function buildTimeBands(startHour, endHour, hourHeight, isAxis = false) {
     }
   }
 
-  // 常用 08:30 -> 23:30 整段柔和连续彩虹色带（相邻小时自然渐变过渡，无突兀硬切）
   const primeStart = Math.max(minDay, PRIME_START_MIN);
   const primeEnd = Math.min(maxDay, PRIME_END_MIN);
   if (primeEnd > primeStart) {
@@ -61,13 +81,12 @@ function buildTimeBands(startHour, endHour, hourHeight, isAxis = false) {
     if (isAxis) {
       const bar = document.createElement('div');
       bar.className = 'axis-rainbow-bar';
-      bar.style.background = buildContinuousRainbowCss(1);
+      bar.style.background = buildContinuousRainbowCss(1, true);
       el.appendChild(bar);
     }
     frag.appendChild(el);
   }
 
-  // 深夜不常用灰色时段：23:30 -> endHour:00
   if (maxDay > PRIME_END_MIN) {
     const segStart = Math.max(minDay, PRIME_END_MIN);
     if (maxDay > segStart) {
@@ -91,33 +110,45 @@ const BLOCK_ANCHOR_MINS = new Set([
 
 export function renderCalendar(store, callbacks) {
   const { settings, lessons } = store.data;
-  const weekDates = getWeekDates(store.ui.weekStart);
+  const visible7Days = getDayRange(store.ui.weekStart, 7);
+  const trackStart = addDays(store.ui.weekStart, -BUFFER_DAYS);
+  const track21Days = getDayRange(trackStart, 7 + BUFFER_DAYS * 2);
+
   const { startHour, endHour, hourHeight, gridStepMinutes } = settings;
   const totalHours = Math.max(1, endHour - startHour);
   const totalHeight = totalHours * hourHeight;
+  const colW = getGearColWidth();
 
   document.documentElement.style.setProperty('--hour-height', `${hourHeight}px`);
-
-  updateHeaderWeekStats(store, weekDates);
+  updateHeaderWeekStats(store, visible7Days);
 
   const filterName = store.ui.filterStudent;
-  const isoSet = new Set(weekDates.map(d => d.iso));
-  const weekLessonsAll = lessons.filter(l => isoSet.has(l.date));
+  const trackIsoSet = new Set(track21Days.map(d => d.iso));
+  const trackLessonsAll = lessons.filter(l => trackIsoSet.has(l.date));
 
-  // 1. 渲染 7 列吸顶表头（日期上方带当日金币收入）
+  // 1. 渲染 21 天表头轨道（精确宽度 colW）
   const dayHeadersEl = document.getElementById('dayHeaders');
   dayHeadersEl.innerHTML = '';
+  dayHeadersEl.style.width = `${colW * track21Days.length}px`;
 
-  for (const day of weekDates) {
-    const dayLessons = weekLessonsAll.filter(
+  for (const day of track21Days) {
+    const dayLessons = trackLessonsAll.filter(
       l => l.date === day.iso && l.status !== 'canceled' && (!filterName || l.studentName === filterName)
     );
     const dailyRev = store.getDailyRevenue(day.iso, filterName);
     const revClass = dailyRev <= 0 ? 'is-zero' : (dailyRev >= 1500 ? 'is-high' : '');
+    const dayLabel = day.dayNum === 1 ? `${day.month}/1` : `${day.month}/${day.dayNum}`;
 
     const cell = document.createElement('div');
-    cell.className = `day-header-cell${day.isToday ? ' is-today' : ''}${day.isWeekend ? ' is-weekend' : ''}`;
+    cell.className = [
+      'day-header-cell',
+      day.isToday ? 'is-today' : '',
+      day.isWeekend ? 'is-weekend' : '',
+      day.isWeekStart ? 'is-week-start' : '',
+    ].filter(Boolean).join(' ');
+    cell.style.width = `${colW}px`;
     cell.dataset.date = day.iso;
+
     cell.innerHTML = `
       <button type="button" class="day-revenue-badge ${revClass}" data-open-ledger="${day.iso}" title="当日预计收入（点击查看记账本）">
         <span>🪙</span><span>${formatMoney(dailyRev)}</span>
@@ -127,7 +158,7 @@ export function renderCalendar(store, callbacks) {
         ${dayLessons.length ? `<span class="day-count">${dayLessons.length}节</span>` : ''}
       </div>
       <div class="day-date-row">
-        <span class="day-num">${day.dayNum === 1 ? `${day.month}/1` : day.dayNum}</span>
+        <span class="day-num">${dayLabel}</span>
       </div>
     `;
 
@@ -139,7 +170,7 @@ export function renderCalendar(store, callbacks) {
     dayHeadersEl.appendChild(cell);
   }
 
-  // 2. 渲染左侧纵向时间轴（8色2小时彩虹带 + 备选灰底 + 放大刻度文字）
+  // 2. 渲染左侧纵向时间轴
   const calendarCanvas = document.getElementById('calendarCanvas');
   calendarCanvas.style.height = `${totalHeight}px`;
 
@@ -171,30 +202,38 @@ export function renderCalendar(store, callbacks) {
     timeAxisEl.appendChild(tick);
   }
 
-  // 3. 渲染 7 列日期网格与课程卡片
+  // 3. 渲染 21 列日期网格与课程卡片
   const dayColumnsEl = document.getElementById('dayColumns');
   dayColumnsEl.innerHTML = '';
+  dayColumnsEl.style.width = `${colW * track21Days.length}px`;
 
-  for (const day of weekDates) {
+  for (const day of track21Days) {
     const colEl = document.createElement('div');
-    colEl.className = `day-column${day.isToday ? ' is-today' : ''}${day.isWeekend ? ' is-weekend' : ''}`;
+    colEl.className = [
+      'day-column',
+      day.isToday ? 'is-today' : '',
+      day.isWeekend ? 'is-weekend' : '',
+      day.isWeekStart ? 'is-week-start' : '',
+    ].filter(Boolean).join(' ');
     colEl.dataset.date = day.iso;
+    colEl.style.width = `${colW}px`;
     colEl.style.height = `${totalHeight}px`;
 
-    // 背景时间段色带（不常用灰底 + 8色2小时彩虹微底）
+    // 背景连续彩虹色带 + 不常用灰底
     colEl.appendChild(buildTimeBands(startHour, endHour, hourHeight, false));
 
-    // 每日列内每小时纯数字时间底纹（如 08、09、10 … 23，方便远离左侧轴的周中/周末一眼辨识小时）
+    // 每小时底纹：左侧日期(如 12/26) + 右侧小时数字(如 19)，中间留足空隙防混淆
+    const dateWmStr = `${day.month}/${day.dayNum}`;
     for (let h = startHour; h < endHour; h++) {
       const wm = document.createElement('div');
       wm.className = 'col-hour-watermark';
       wm.style.top = `${minutesToPx(h * 60, startHour, hourHeight)}px`;
       wm.style.height = `${hourHeight}px`;
-      wm.textContent = pad2(h);
+      wm.innerHTML = `<span class="wm-date">${dateWmStr}</span><span class="wm-hour">${pad2(h)}</span>`;
       colEl.appendChild(wm);
     }
 
-    // 横向网格线（每2小时彩虹分界线清晰标出）
+    // 横向网格线
     for (let m = startHour * 60; m < endHour * 60; m += safeGridStep) {
       if (m === startHour * 60) continue;
       const line = document.createElement('div');
@@ -207,7 +246,7 @@ export function renderCalendar(store, callbacks) {
       colEl.appendChild(line);
     }
 
-    const dayLessons = weekLessonsAll.filter(l => l.date === day.iso);
+    const dayLessons = trackLessonsAll.filter(l => l.date === day.iso);
     const positioned = computeOverlapLayout(dayLessons);
 
     for (const { lesson, col, totalCols, hasConflict } of positioned) {
@@ -215,13 +254,13 @@ export function renderCalendar(store, callbacks) {
       const bottom = minutesToPx(lesson.endMin, startHour, hourHeight);
       const height = Math.max(48, bottom - top - 3);
 
-      // 8色2小时彩虹动态计算：满档饱满、档内短课渐淡、跨档丝滑双色交叉过渡
       const styleInfo = getLessonTimeStyle(lesson.startMin, lesson.endMin);
       const mark = store.getMarkById(lesson.markId);
 
       const widthPct = 100 / totalCols;
       const leftPct = col * widthPct;
-      const fee = store.getLessonFee(lesson);
+      const priceDetail = store.getLessonPricingDetail(lesson);
+      const fee = priceDetail.fee;
 
       const card = document.createElement('div');
       const isCompact = height < 84;
@@ -242,6 +281,7 @@ export function renderCalendar(store, callbacks) {
       card.style.left = `calc(${leftPct}% + 3px)`;
       card.style.width = `calc(${widthPct}% - 6px)`;
       card.style.setProperty('--c-main', styleInfo.main);
+      card.style.setProperty('--c-accent', styleInfo.accent || styleInfo.main);
       card.style.setProperty('--c-grad', styleInfo.grad);
       card.style.setProperty('--c-shadow', styleInfo.shadow);
       if (mark) {
@@ -254,8 +294,33 @@ export function renderCalendar(store, callbacks) {
       const primaryName = lesson.studentName ? `👤 ${lesson.studentName}` : lesson.title;
       const showSubTitle = Boolean(lesson.studentName && lesson.title && height >= 92);
 
-      // 卡片核心结构：顶部100%留给白底黑字大号时间区（去emoji）+ 大号学员名；杂项按钮悬浮移至右下角
+      // 计算穿透显示在气泡内部的「左侧日期 + 右侧小时」底纹（中间留白区分，并按小时区间与背景列精准对齐）
+      let cardWatermarksHtml = '';
+      if (settings.watermarkPassthrough !== false) {
+        const firstH = Math.floor(lesson.startMin / 60);
+        const lastH = Math.floor((lesson.endMin - 1) / 60);
+        const isNarrow = totalCols > 1;
+        const wmParts = [];
+        for (let h = firstH; h <= lastH; h++) {
+          const ovStart = Math.max(lesson.startMin, h * 60);
+          const ovEnd = Math.min(lesson.endMin, (h + 1) * 60);
+          if (ovEnd - ovStart < 25) continue;
+          const relTop = minutesToPx(ovStart, startHour, hourHeight) - top;
+          const relH = Math.max(28, minutesToPx(ovEnd, startHour, hourHeight) - minutesToPx(ovStart, startHour, hourHeight));
+          wmParts.push(
+            `<div class="card-hour-wm${isNarrow ? ' is-narrow' : ''}" style="top:${relTop}px;height:${relH}px;">` +
+              `<span class="wm-date">${dateWmStr}</span>` +
+              `<span class="wm-hour">${pad2(h)}</span>` +
+            `</div>`
+          );
+        }
+        if (wmParts.length) {
+          cardWatermarksHtml = `<div class="card-watermark-layer" aria-hidden="true">${wmParts.join('')}</div>`;
+        }
+      }
+
       card.innerHTML = `
+        ${cardWatermarksHtml}
         <div class="resize-handle top" data-resize="top" title="拖动调整开始时间"></div>
         <div class="lesson-head">
           <div class="lesson-time-plate">
@@ -269,7 +334,11 @@ export function renderCalendar(store, callbacks) {
         ${showSubTitle ? `<div class="lesson-sub-title">${escapeHtml(lesson.title)}</div>` : ''}
         ${height >= 116 ? `
           <div class="lesson-student-row">
-            ${fee > 0 ? `<span class="lesson-fee-pill">🪙${formatMoney(fee)}</span>` : ''}
+            ${priceDetail.isTrial
+              ? (fee > 0
+                ? `<span class="lesson-fee-pill">🎁试听🪙${formatMoney(fee)}</span>`
+                : `<span class="lesson-fee-pill">🎁免费试听</span>`)
+              : (fee > 0 ? `<span class="lesson-fee-pill">🪙${formatMoney(fee)}</span>` : '')}
             ${hasConflict ? `<span class="lesson-conflict-tag">⚠️撞课</span>` : ''}
             ${statusText ? `<span class="lesson-status-tag">${statusText}</span>` : ''}
           </div>
@@ -299,96 +368,152 @@ export function renderCalendar(store, callbacks) {
     dayColumnsEl.appendChild(colEl);
   }
 
-  updateNowIndicator(store, weekDates);
+  // 默认对齐中心 7 天视野
+  applyGearTransform(0, false);
+  updateNowIndicator(store, visible7Days);
 }
 
-// 渲染「纵向多周日历地图」（双指捏合缩小进入）
-export function renderCalendarMap(store, weeksBefore, weeksAfter, onSelectWeek) {
-  const listEl = document.getElementById('mapWeeksList');
-  listEl.innerHTML = '';
+// ===== Apple 日历风格「整月视图（周一至周日，多月连续纵向流淌）」 =====
+export function renderMonthCalendar(store, centerYear, centerMonth, onSelectDay) {
+  const container = document.getElementById('monthGridContainer');
+  container.innerHTML = '';
 
-  const anchorMonday = store.ui.weekStart;
-  const realThisMondayIso = formatDateISO(getMondayOfWeek(new Date()));
-  const anchorIso = formatDateISO(anchorMonday);
-  const { startHour, endHour } = store.data.settings;
-  const spanMins = Math.max(60, (endHour - startHour) * 60);
   const filterName = store.ui.filterStudent;
+  const todayIso = formatDateISO(new Date());
 
-  for (let w = -weeksBefore; w <= weeksAfter; w++) {
-    const monday = addDays(anchorMonday, w * 7);
-    const mondayIso = formatDateISO(monday);
-    const weekDates = getWeekDates(monday);
-    const isoSet = new Set(weekDates.map(d => d.iso));
+  // 渲染前后共 4 个月（上月 + 当前月 + 下月 + 下下月），像 macOS 日历一样纵向连贯浏览
+  const monthsToRender = [-1, 0, 1, 2].map(offset => {
+    const d = new Date(centerYear, centerMonth - 1 + offset, 1);
+    return { year: d.getFullYear(), month: d.getMonth() + 1 };
+  });
 
-    const weekLessons = store.data.lessons.filter(
-      l => isoSet.has(l.date) && l.status !== 'canceled' && (!filterName || l.studentName === filterName)
+  // 更新顶栏当前月汇总
+  updateMonthHeaderStats(store, centerYear, centerMonth);
+
+  for (let mIdx = 0; mIdx < monthsToRender.length; mIdx++) {
+    const { year, month } = monthsToRender[mIdx];
+    const firstOfMonth = new Date(year, month - 1, 1);
+    const lastOfMonth = new Date(year, month, 0);
+    const gridStartMonday = getMondayOfWeek(firstOfMonth);
+
+    // 计算覆盖到月末所在周的周日
+    const lastDayJs = lastOfMonth.getDay(); // 0=周日
+    const daysAfter = lastDayJs === 0 ? 0 : 7 - lastDayJs;
+    const gridEndSunday = addDays(lastOfMonth, daysAfter);
+
+    // 统计本月课程与收入
+    const monthPrefix = `${year}-${pad2(month)}`;
+    const monthLessons = store.data.lessons.filter(
+      l => l.date.startsWith(monthPrefix) && l.status !== 'canceled' && (!filterName || l.studentName === filterName)
     );
-    const totalMins = weekLessons.reduce((s, l) => s + (l.endMin - l.startMin), 0);
-    const totalRev = weekLessons.reduce((s, l) => s + store.getLessonFee(l), 0);
+    const monthRev = monthLessons.reduce((s, l) => s + store.getLessonFee(l), 0);
 
-    let tagText = '';
-    if (mondayIso === realThisMondayIso) tagText = '本周';
-    else if (mondayIso === formatDateISO(addDays(getMondayOfWeek(new Date()), -7))) tagText = '上一周';
-    else if (mondayIso === formatDateISO(addDays(getMondayOfWeek(new Date()), 7))) tagText = '下一周';
-    else if (mondayIso === anchorIso) tagText = '当前查看';
+    // 月份标题分割栏（参考 macOS 日历 2026年12月 / 2027年1月）
+    const section = document.createElement('div');
+    section.className = 'month-section';
+    section.dataset.year = String(year);
+    section.dataset.month = String(month);
 
-    const card = document.createElement('div');
-    card.className = `map-week-card${mondayIso === anchorIso ? ' is-current-week' : ''}`;
-    card.dataset.weekMonday = mondayIso;
-
-    card.innerHTML = `
-      <div class="map-week-head">
-        <div class="map-week-title">
-          <span>${formatWeekRange(weekDates)}</span>
-          ${tagText ? `<span class="map-week-tag${tagText === '本周' ? '' : ' is-other'}">${tagText}</span>` : ''}
-        </div>
-        <div class="map-week-stats">
-          <span class="stat-pill">${weekLessons.length} 节 · ${(totalMins / 60).toFixed(totalMins % 60 === 0 ? 0 : 1)}h</span>
-          <span class="coin-stat-pill" style="padding:2px 8px;font-size:11px;">🪙 ${formatMoney(totalRev)}</span>
-        </div>
-      </div>
-      <div class="map-days-grid">
-        ${weekDates.map(day => {
-          const dayItems = weekLessons
-            .filter(l => l.date === day.iso)
-            .sort((a, b) => a.startMin - b.startMin);
-          const dayRev = store.getDailyRevenue(day.iso, filterName);
-          return `
-            <div class="map-day-cell${day.isToday ? ' is-today' : ''}">
-              <div class="map-day-head">
-                <span>${day.weekday} ${day.month}/${day.dayNum}</span>
-                ${dayRev > 0 ? `<span class="map-day-rev">🪙${formatMoney(dayRev)}</span>` : ''}
-              </div>
-              <div class="map-day-track">
-                ${dayItems.map(l => {
-                  const styleInfo = getLessonTimeStyle(l.startMin, l.endMin);
-                  const mark = store.getMarkById(l.markId);
-                  const topPct = Math.max(0, ((l.startMin - startHour * 60) / spanMins) * 100);
-                  const hPct = Math.max(8, ((l.endMin - l.startMin) / spanMins) * 100);
-                  const label = l.studentName ? `${minutesToTime(l.startMin)} ${l.studentName}` : l.title;
-                  const markBorder = mark ? `box-shadow:inset 0 0 0 2px ${mark.color};` : '';
-                  return `<div class="map-mini-block" style="top:${topPct}%;height:${hPct}%;background:${styleInfo.grad};${styleInfo.darkText ? 'color:#2d1f00;' : ''}${markBorder}" title="${escapeHtml(label)}">${escapeHtml(label)}</div>`;
-                }).join('')}
-              </div>
-            </div>
-          `;
-        }).join('')}
+    const divider = document.createElement('div');
+    divider.className = 'month-inline-divider';
+    divider.innerHTML = `
+      <span class="month-inline-title">${year}年${month}月</span>
+      <div class="month-inline-meta">
+        <span class="stat-pill">${monthLessons.length} 节课</span>
+        <span class="coin-stat-pill" style="cursor:default;padding:2px 9px;font-size:11.5px;">🪙 ${formatMoney(monthRev)}</span>
       </div>
     `;
+    section.appendChild(divider);
 
-    card.addEventListener('click', () => {
-      onSelectWeek(monday);
-    });
+    // 逐周行渲染（严格周一到周日）
+    for (let cursor = new Date(gridStartMonday); cursor <= gridEndSunday; cursor = addDays(cursor, 7)) {
+      const weekRow = document.createElement('div');
+      weekRow.className = 'month-week-row';
 
-    listEl.appendChild(card);
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(cursor, i);
+        const iso = formatDateISO(d);
+        const inThisMonth = d.getFullYear() === year && (d.getMonth() + 1) === month;
+        const isToday = iso === todayIso;
+        const isWeekend = i >= 5;
+
+        const dayItems = store.data.lessons
+          .filter(l => l.date === iso && l.status !== 'canceled' && (!filterName || l.studentName === filterName))
+          .sort((a, b) => a.startMin - b.startMin);
+        const dayRev = store.getDailyRevenue(iso, filterName);
+        const dayMins = dayItems.reduce((s, l) => s + (l.endMin - l.startMin), 0);
+
+        const cell = document.createElement('div');
+        cell.className = [
+          'month-day-cell',
+          isWeekend ? 'is-weekend' : '',
+          !inThisMonth ? 'is-outside-month' : '',
+          isToday ? 'is-today' : '',
+        ].filter(Boolean).join(' ');
+        cell.dataset.date = iso;
+
+        const dateText = d.getDate() === 1 ? `${d.getMonth() + 1}月1日` : `${d.getDate()}日`;
+        const maxShow = 4;
+        const shown = dayItems.slice(0, maxShow);
+        const extraCount = dayItems.length - shown.length;
+
+        cell.innerHTML = `
+          <div class="m-cell-head">
+            ${dayRev > 0 ? `<span class="m-cell-rev">🪙${formatMoney(dayRev)}</span>` : '<span></span>'}
+            <span class="m-day-num${d.getDate() === 1 ? ' is-first-day' : ''}">${dateText}</span>
+          </div>
+          <div class="m-lesson-list">
+            ${shown.map(l => {
+              const st = getLessonTimeStyle(l.startMin, l.endMin);
+              const mk = store.getMarkById(l.markId);
+              const mkStyle = mk ? `box-shadow:inset 3.5px 0 0 ${mk.color};` : '';
+              const label = l.studentName || l.title;
+              return `<div class="m-lesson-bar${st.darkText ? ' is-dark-text' : ''}" style="background:${st.grad};${mkStyle}" title="${minutesToTime(l.startMin)}–${minutesToTime(l.endMin)} ${escapeHtml(label)}">
+                <span class="m-lesson-time">${minutesToTime(l.startMin)}</span>
+                <span class="m-lesson-name">${escapeHtml(label)}</span>
+              </div>`;
+            }).join('')}
+            ${extraCount > 0 ? `<span class="m-more-pill">+${extraCount} 节 · ${(dayMins / 60).toFixed(dayMins % 60 === 0 ? 0 : 1)}h</span>` : ''}
+          </div>
+        `;
+
+        cell.addEventListener('click', () => {
+          onSelectDay(d);
+        });
+
+        weekRow.appendChild(cell);
+      }
+
+      section.appendChild(weekRow);
+    }
+
+    container.appendChild(section);
   }
 }
 
-export function updateHeaderWeekStats(store, weekDates) {
-  const weekRangeEl = document.getElementById('weekRangeLabel');
-  weekRangeEl.textContent = formatWeekRange(weekDates);
+export function updateMonthHeaderStats(store, year, month) {
+  const titleEl = document.getElementById('monthHeroTitle');
+  const statEl = document.getElementById('monthStatPill');
+  const revEl = document.getElementById('monthRevPill');
+  if (!titleEl) return;
 
-  const isoSet = new Set(weekDates.map(d => d.iso));
+  titleEl.textContent = `${year}年${month}月`;
+  const prefix = `${year}-${pad2(month)}`;
+  const filterName = store.ui.filterStudent;
+  const items = store.data.lessons.filter(
+    l => l.date.startsWith(prefix) && l.status !== 'canceled' && (!filterName || l.studentName === filterName)
+  );
+  const mins = items.reduce((s, l) => s + (l.endMin - l.startMin), 0);
+  const rev = items.reduce((s, l) => s + store.getLessonFee(l), 0);
+  statEl.textContent = `本月 ${items.length} 节 · ${(mins / 60).toFixed(mins % 60 === 0 ? 0 : 1)}h`;
+  revEl.textContent = `🪙 ${formatMoney(rev)}`;
+}
+
+export function updateHeaderWeekStats(store, visible7Days) {
+  const weekRangeEl = document.getElementById('weekRangeLabel');
+  weekRangeEl.textContent = formatWeekRange(visible7Days);
+
+  const isoSet = new Set(visible7Days.map(d => d.iso));
   const filterName = store.ui.filterStudent;
   const counted = store.data.lessons.filter(l => {
     if (!isoSet.has(l.date) || l.status === 'canceled') return false;
@@ -399,13 +524,13 @@ export function updateHeaderWeekStats(store, weekDates) {
   const totalHoursText = (totalMins / 60).toFixed(totalMins % 60 === 0 ? 0 : 1);
   const totalRev = counted.reduce((sum, l) => sum + store.getLessonFee(l), 0);
 
-  document.getElementById('weekStatPill').textContent = `本周 ${counted.length} 节 · ${totalHoursText}h`;
+  document.getElementById('weekStatPill').textContent = `7天 ${counted.length} 节 · ${totalHoursText}h`;
   document.getElementById('weekRevenueText').textContent = formatMoney(totalRev);
 }
 
-export function updateNowIndicator(store, weekDates = getWeekDates(store.ui.weekStart)) {
+export function updateNowIndicator(store, visible7Days = getDayRange(store.ui.weekStart, 7)) {
   const el = document.getElementById('nowIndicator');
-  const hasToday = weekDates.some(d => d.isToday);
+  const hasToday = visible7Days.some(d => d.isToday);
   if (!hasToday) {
     el.classList.add('hidden');
     return;

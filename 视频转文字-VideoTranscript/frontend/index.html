@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>音视频转文字工作台 · 豆包 2.0</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261228-8" />
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- 左侧栏：与磁盘完全一致的文件夹层级文稿库（支持置顶） -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand clickable" id="btnGoHomeBrand" title="返回提取工作台">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M4 12v0M8 8v8M12 5v14M16 9v6M20 12v0" />
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title">视频转文字</div>
+            <div class="brand-sub" id="libraryCount">文稿库</div>
+          </div>
+        </div>
+        <div class="sidebar-actions">
+          <button class="icon-btn" id="btnOrganizePlatform" title="一键把根目录文稿按平台归类">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btnNewRootFolder" title="新建文件夹">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              <line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btnRefreshTree" title="刷新目录（同步访达改动）">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="btnOpenRootFinder" title="在访达中打开文稿库">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input id="searchInput" type="text" placeholder="搜索文件夹、标题或正文..." autocomplete="off" />
+      </div>
+
+      <div class="root-drop-bar" id="rootFolderRow" data-folder="">
+        <span class="root-label">📁 文稿库（根目录）</span>
+        <span class="root-tip">可拖入</span>
+      </div>
+
+      <div class="tree-container" id="folderTree"></div>
+
+      <div class="sidebar-footer">
+        <span id="libraryRootDisplay" class="path-ellipsis" title=""></span>
+      </div>
+    </aside>
+
+    <!-- 侧边栏自由拖拽拉伸分隔条（双击恢复默认宽度） -->
+    <div class="sidebar-resizer" id="sidebarResizer" title="左右拖动调整侧边栏宽度（双击恢复默认）"></div>
+
+    <!-- 右侧主工作区 -->
+    <main class="main-area">
+      <!-- 精简顶栏 -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="btnToggleSidebar" title="展开/收起左侧文件夹栏（扩大视野）">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/>
+            </svg>
+          </button>
+          <button class="status-pill" id="btnCredStatus">
+            <span class="dot" id="credDot"></span>
+            <span id="credText">检查密钥状态...</span>
+          </button>
+          <span class="platform-tags">小红书 · 抖音 · B站</span>
+        </div>
+        <div class="topbar-right">
+          <button class="btn btn-update-ready hidden" id="btnApplyUpdate" title="有后台新版本待应用（不影响运行中的转录）">🔄 应用新版本</button>
+          <button class="btn btn-ghost" id="btnOpenSettings">⚙ 设置</button>
+          <button class="btn btn-ghost btn-danger-hover" id="btnShutdown" title="停止本地后台服务">⏻ 退出服务</button>
+        </div>
+      </header>
+
+      <!-- ================= 视图 A：提取工作台首页 ================= -->
+      <div class="home-view" id="homeView">
+        <!-- 顶部链接提取卡片（更宽大舒展） -->
+        <section class="extractor-card" id="extractorDropZone">
+          <div class="extractor-input-row">
+            <div class="paste-box-wrap" id="pasteBoxWrap">
+              <span class="paste-ready-badge" id="pasteReadyBadge">✨ 已就绪 · 直接 ⌘V 连续粘贴（自动换行）</span>
+              <textarea
+                id="urlInput"
+                rows="3"
+                placeholder="光标已默认就绪，直接连按 ⌘V 粘贴多条小红书 / 抖音 / B站分享口令或链接（自动换行分段，无需敲回车；也可拖入本地音视频）"
+              ></textarea>
+            </div>
+            <div class="url-counter-bar" id="urlCounterBar">
+              <div class="url-counter-left" id="urlCounterInfo">
+                <span class="url-counter-empty">直接 ⌘V 粘贴即可自动换行并实时统计视频数量</span>
+              </div>
+              <div class="url-counter-right">
+                <button class="link-btn" id="btnQuickPaste" type="button">📋 一键粘贴</button>
+                <button class="link-btn hidden" id="btnClearUrls" type="button">清空输入</button>
+              </div>
+            </div>
+          </div>
+          <div class="extractor-controls">
+            <div class="control-left">
+              <label class="inline-label" for="targetFolderSelect">保存到：</label>
+              <select id="targetFolderSelect" class="folder-select"></select>
+              <input type="file" id="localFileInput" accept="video/*,audio/*,.mp4,.mov,.mkv,.mp3,.m4a,.wav,.aac,.flac,.webm" hidden />
+              <button class="btn btn-subtle" id="btnUploadLocal">📎 导入本地文件</button>
+            </div>
+            <div class="control-right">
+              <span class="shortcut-hint">⌘ + Enter 快捷提取</span>
+              <button class="btn btn-primary" id="btnStartExtract">开始提取文字</button>
+            </div>
+          </div>
+
+          <!-- 本次实时任务进度列表（点击成功转录即可查看详情，失败支持一键重试） -->
+          <div class="tasks-panel hidden" id="tasksPanel">
+            <div class="tasks-header">
+              <span>本次提取记录（点击已完成项可直接查看文字详情）</span>
+              <div class="tasks-header-actions">
+                <button class="btn btn-retry-all hidden" id="btnRetryAllFailed" type="button">↻ 重试全部失败</button>
+                <button class="link-btn" id="btnClearTasks">清空已完成</button>
+              </div>
+            </div>
+            <div class="tasks-list" id="tasksList"></div>
+          </div>
+        </section>
+
+        <!-- 下方：已成功转录的文稿列表 -->
+        <section class="recent-section">
+          <div class="section-head">
+            <div class="section-title-group">
+              <h3>已转录文稿</h3>
+              <span class="section-sub" id="recentCountLabel">点击任意一条即可进入文字详情预览</span>
+            </div>
+            <div class="platform-filter-pills" id="platformFilters">
+              <button class="filter-pill active" data-plat="all">全部</button>
+              <button class="filter-pill" data-plat="xiaohongshu">小红书</button>
+              <button class="filter-pill" data-plat="douyin">抖音</button>
+              <button class="filter-pill" data-plat="bilibili">B站</button>
+              <button class="filter-pill" data-plat="local">本地</button>
+              <button class="filter-pill filter-pill-select" id="btnSelectVisibleRecent" type="button" title="全选或取消全选当前列表中的文稿">☑ 全选当前</button>
+            </div>
+          </div>
+
+          <div class="recent-grid" id="recentGrid"></div>
+
+          <!-- 零文稿时的空状态引导 -->
+          <div class="empty-state hidden" id="emptyState">
+            <div class="empty-illustration">🎙️</div>
+            <h2>粘贴一条视频链接，马上生成纯净分段文字</h2>
+            <p>使用「豆包流式语音识别模型 2.0 - 小时版」识别，默认自动识别小红书 / 抖音 / B站并归类保存。</p>
+            <div class="empty-tips">
+              <div class="tip-card">
+                <div class="tip-title">1. 自动识别三平台</div>
+                <div class="tip-desc">「保存到」默认自动按小红书、抖音、B站归类，也支持随时选择自己新建并置顶的收藏文件夹。</div>
+              </div>
+              <div class="tip-card">
+                <div class="tip-title">2. 极简超大阅读视野</div>
+                <div class="tip-desc">详情页仅保留标题与画笔改名，其余操作收入下三角抽屉，支持自由放大缩小字体。</div>
+              </div>
+              <div class="tip-card">
+                <div class="tip-title">3. 文件夹自由置顶</div>
+                <div class="tip-desc">左侧鼠标移到任意文件夹点图钉即可置顶或取消置顶，常用收藏夹永远排在最上面。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- ================= 视图 B：超大视野沉浸式文字详情预览 ================= -->
+      <section class="detail-view hidden" id="detailView">
+        <!-- 极简单行头部：返回 + 仅标题 + 画笔改名 + 字号缩放 + 复制 + 下三角抽屉开关 -->
+        <div class="detail-compact-header">
+          <div class="detail-header-left">
+            <button class="btn btn-back compact-back" id="btnBackHome" title="返回提取工作台 (Esc)">← 返回</button>
+
+            <!-- 标题只读显示态 + 画笔按钮 -->
+            <div class="title-display-wrap" id="titleDisplayWrap">
+              <h1 class="doc-title-text" id="docTitleDisplay" title=""></h1>
+              <button class="icon-btn edit-pencil-btn" id="btnEditTitle" title="修改标题">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"/>
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                </svg>
+              </button>
+              <span class="dirty-badge hidden" id="dirtyBadge">未保存</span>
+            </div>
+
+            <!-- 点击画笔后的内联改名输入态 -->
+            <div class="title-edit-wrap hidden" id="titleEditWrap">
+              <input type="text" id="docTitleInput" class="doc-title-input" placeholder="输入新标题，按回车确认" />
+              <button class="btn btn-primary btn-xs" id="btnConfirmTitle">确定</button>
+              <button class="btn btn-ghost btn-xs" id="btnCancelTitle">取消</button>
+            </div>
+          </div>
+
+          <div class="detail-header-right">
+            <!-- 字体放大缩小 -->
+            <div class="font-size-control" title="调节预览文字字号（点击中间数字恢复默认）">
+              <button class="font-btn" id="btnFontDec" type="button" title="缩小字体">A-</button>
+              <button class="font-size-val" id="btnFontReset" type="button" title="点击恢复默认 16px">16</button>
+              <button class="font-btn" id="btnFontInc" type="button" title="放大字体">A+</button>
+            </div>
+
+            <button class="btn btn-primary btn-sm" id="btnCopyText">📋 复制</button>
+            <button class="btn btn-primary-soft btn-sm hidden" id="btnSaveDoc">💾 保存</button>
+
+            <!-- 抽屉式下三角展开/收起按钮 -->
+            <button class="drawer-toggle-btn" id="btnToggleDrawer" type="button" aria-expanded="false" title="展开/收起更多工具与文稿信息">
+              <span class="drawer-arrow" id="drawerArrow">▾</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 抽屉式折叠工具与元信息面板（默认收起，点下三角展开） -->
+        <div class="detail-drawer collapsed" id="detailDrawer">
+          <div class="detail-drawer-inner">
+            <div class="drawer-row">
+              <div class="toolbar-group">
+                <div class="segmented" id="viewModeSwitch">
+                  <button class="seg-btn active" data-mode="preview">阅读预览</button>
+                  <button class="seg-btn" data-mode="edit">编辑文字</button>
+                  <button class="seg-btn" data-mode="timestamped">带时间码</button>
+                </div>
+                <button class="btn btn-subtle btn-sm" id="btnResegment" title="调整停顿阈值或字数重新智能分段">✨ 重新分段</button>
+                <select id="moveDocSelect" class="folder-select compact" title="移动到其他文件夹"></select>
+              </div>
+              <div class="toolbar-group">
+                <div class="dropdown-wrap">
+                  <button class="btn btn-subtle btn-sm" id="btnExportMenu">⬇ 导出</button>
+                  <div class="dropdown-menu hidden" id="exportMenu">
+                    <button data-fmt="txt">导出纯文本 (.txt)</button>
+                    <button data-fmt="md">导出 Markdown (.md)</button>
+                    <button data-fmt="srt">导出字幕文件 (.srt)</button>
+                  </div>
+                </div>
+                <button class="btn btn-subtle btn-sm" id="btnRevealDoc">访达显示</button>
+                <button class="btn btn-ghost btn-sm btn-danger-hover" id="btnDeleteDoc">删除</button>
+              </div>
+            </div>
+            <div class="drawer-meta-row">
+              <span class="doc-breadcrumb" id="docBreadcrumb"></span>
+              <div class="doc-badges" id="docBadges"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 超大宽屏正文主体区 -->
+        <div class="doc-body-wrap">
+          <article id="docPreviewView" class="doc-preview-view"></article>
+          <textarea id="docEditor" class="doc-editor hidden" spellcheck="false" placeholder="这里会显示提取后的纯净分段正文..."></textarea>
+          <div id="docTimestampView" class="doc-timestamp-view hidden"></div>
+        </div>
+      </section>
+
+      <!-- 底部悬浮：多选按序一键合并提取条 -->
+      <div class="batch-bar hidden" id="batchExtractBar">
+        <div class="batch-order-row" id="batchOrderChips"></div>
+        <div class="batch-actions-row">
+          <div class="batch-summary">
+            <span class="batch-count-badge" id="batchCountBadge">已选 0 篇</span>
+            <span class="batch-hint">严格按勾选先后顺序合并输出</span>
+          </div>
+          <div class="batch-btns">
+            <button class="btn btn-subtle btn-sm" id="btnBatchReverse" type="button" title="翻转当前合并排列顺序">⇅ 倒转顺序</button>
+            <button class="btn btn-subtle btn-sm" id="btnBatchClear" type="button">清空勾选</button>
+            <button class="btn btn-subtle btn-sm" id="btnBatchPreview" type="button">👁 合并预览</button>
+            <button class="btn btn-subtle btn-sm" id="btnBatchExportMd" type="button">⬇ 导出合并 .md</button>
+            <button class="btn btn-primary btn-sm" id="btnBatchCopy" type="button">📋 一键合并复制</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- 批量合并提取预览弹窗 -->
+  <div class="modal-backdrop hidden" id="batchPreviewModal">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h3 id="batchPreviewTitle">合并提取预览（按勾选顺序）</h3>
+        <button class="icon-btn" id="btnCloseBatchPreview">✕</button>
+      </div>
+      <div class="batch-preview-toolbar">
+        <label class="batch-opt-label">
+          <input type="checkbox" id="batchIncludeTitles" checked /> 每篇开头保留序号与标题
+        </label>
+        <div class="toolbar-group">
+          <button class="btn btn-subtle btn-sm" id="btnModalBatchDownloadTxt" type="button">⬇ 导出 .txt</button>
+          <button class="btn btn-subtle btn-sm" id="btnModalBatchDownloadMd" type="button">⬇ 导出 .md</button>
+          <button class="btn btn-primary btn-sm" id="btnModalBatchCopy" type="button">📋 一键复制全部</button>
+        </div>
+      </div>
+      <div class="modal-body batch-preview-body">
+        <textarea id="batchMergedTextarea" class="batch-merged-textarea" spellcheck="false"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- 设置弹窗 -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>软件设置</h3>
+        <button class="icon-btn" id="btnCloseSettings">✕</button>
+      </div>
+      <div class="modal-tabs">
+        <button class="tab-btn active" data-tab="tabDoubao">豆包 2.0 密钥</button>
+        <button class="tab-btn" data-tab="tabPlatforms">平台 Cookie</button>
+        <button class="tab-btn" data-tab="tabLibrary">文稿库与分段</button>
+      </div>
+      <div class="modal-body">
+        <!-- Tab 1: 豆包密钥 -->
+        <div class="tab-pane active" id="tabDoubao">
+          <div class="form-group">
+            <label>鉴权方式</label>
+            <div class="radio-row">
+              <label><input type="radio" name="authMode" value="app_token" checked /> APP ID + Access Token（火山引擎标准）</label>
+              <label><input type="radio" name="authMode" value="api_key" /> 单 API Key 模式</label>
+            </div>
+          </div>
+
+          <div id="authAppTokenFields">
+            <div class="form-group">
+              <label for="cfgAppId">APP ID（X-Api-App-Key）</label>
+              <input type="text" id="cfgAppId" placeholder="例如：1234567890" autocomplete="off" />
+            </div>
+            <div class="form-group">
+              <label for="cfgAccessToken">Access Token（X-Api-Access-Key）</label>
+              <input type="password" id="cfgAccessToken" placeholder="粘贴你的火山引擎语音 Access Token" autocomplete="off" />
+            </div>
+          </div>
+
+          <div id="authApiKeyFields" class="hidden">
+            <div class="form-group">
+              <label for="cfgApiKey">API Key（X-Api-Key）</label>
+              <input type="password" id="cfgApiKey" placeholder="粘贴你的火山引擎 API Key" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label for="cfgResourceId">模型资源 ID（Resource ID）</label>
+            <div class="inline-field">
+              <input type="text" id="cfgResourceId" value="volc.seedasr.sauc.duration" />
+              <select id="resourcePreset" class="preset-select">
+                <option value="">快速预设...</option>
+                <option value="volc.seedasr.sauc.duration">豆包流式 2.0 小时版</option>
+                <option value="volc.seedasr.sauc.concurrent">豆包流式 2.0 并发版</option>
+                <option value="volc.bigasr.sauc.duration">豆包流式 1.0 小时版</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group checkboxes-row">
+            <label><input type="checkbox" id="cfgEnablePunc" checked /> 自动标点</label>
+            <label><input type="checkbox" id="cfgEnableItn" checked /> 数字规范化（ITN）</label>
+            <label><input type="checkbox" id="cfgEnableDdc" /> 语义顺滑（去除口癖/嗯啊）</label>
+          </div>
+
+          <div class="test-conn-row">
+            <button class="btn btn-subtle" id="btnTestConn">🔌 测试豆包连接</button>
+            <span id="testConnResult" class="test-result"></span>
+          </div>
+        </div>
+
+        <!-- Tab 2: 平台 Cookie -->
+        <div class="tab-pane" id="tabPlatforms">
+          <div class="info-banner">
+            已默认固定读取并安全缓存在本地的 Chrome 登录态（12 小时内复用本地缓存，不会反复弹窗请求权限）。如浏览器重新登录了账号，可点右侧按钮手动刷新缓存。
+          </div>
+          <div class="form-group">
+            <label for="cfgBrowserCookies">自动读取并缓存本机浏览器登录态</label>
+            <div class="inline-field">
+              <select id="cfgBrowserCookies">
+                <option value="chrome">Google Chrome（默认推荐）</option>
+                <option value="safari">Safari</option>
+                <option value="edge">Microsoft Edge</option>
+                <option value="firefox">Firefox</option>
+                <option value="none">关闭自动读取</option>
+              </select>
+              <button class="btn btn-subtle" type="button" id="btnTestCookies">↻ 刷新并检测缓存</button>
+            </div>
+            <div id="testCookieResult" class="test-result" style="margin-top:6px;"></div>
+          </div>
+          <div class="form-group">
+            <label for="cfgDouyinCookie">抖音 Cookie（可选，手动覆盖）</label>
+            <textarea id="cfgDouyinCookie" rows="2" placeholder="在浏览器打开 douyin.com 登录，复制请求头中的 Cookie 粘贴到这里"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="cfgXhsCookie">小红书 Cookie（可选，手动覆盖）</label>
+            <textarea id="cfgXhsCookie" rows="2" placeholder="在浏览器打开 xiaohongshu.com 登录，复制请求头中的 Cookie 粘贴到这里"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="cfgBiliCookie">B站 Cookie（可选，大会员/高码率视频）</label>
+            <textarea id="cfgBiliCookie" rows="2" placeholder="可选，普通 B站视频无需填写"></textarea>
+          </div>
+        </div>
+
+        <!-- Tab 3: 文稿库与分段 -->
+        <div class="tab-pane" id="tabLibrary">
+          <div class="form-group">
+            <label for="cfgLibraryRoot">文稿库真实存储目录</label>
+            <input type="text" id="cfgLibraryRoot" />
+            <div class="field-hint">左侧所有文件夹与文稿都将 1:1 实时同步到这个本地文件夹，方便与访达或 Obsidian 联动。</div>
+          </div>
+
+          <div class="form-row-3">
+            <div class="form-group">
+              <label for="cfgPauseMs">停顿分段阈值（毫秒）</label>
+              <input type="number" id="cfgPauseMs" min="400" max="5000" step="100" value="1200" />
+            </div>
+            <div class="form-group">
+              <label for="cfgTargetChars">理想段长（字）</label>
+              <input type="number" id="cfgTargetChars" min="60" max="500" step="20" value="180" />
+            </div>
+            <div class="form-group">
+              <label for="cfgMaxChars">最长段长（字）</label>
+              <input type="number" id="cfgMaxChars" min="120" max="800" step="20" value="280" />
+            </div>
+          </div>
+
+          <div class="form-group checkboxes-col">
+            <label><input type="checkbox" id="cfgSaveHeader" checked /> 在 .md 文件顶部记录轻量来源信息（来源链接/时长；复制正文始终纯净无杂项）</label>
+            <label><input type="checkbox" id="cfgAutoPlatFolder" checked /> 默认自动识别小红书 / 抖音 / B站并归纳到对应文件夹</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btnCancelSettings">取消</button>
+        <button class="btn btn-primary" id="btnSaveSettings">保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通用输入/确认小弹窗 -->
+  <div class="modal-backdrop hidden" id="promptModal">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h3 id="promptTitle">提示</h3>
+        <button class="icon-btn" id="btnClosePrompt">✕</button>
+      </div>
+      <div class="modal-body" id="promptBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" id="btnCancelPrompt">取消</button>
+        <button class="btn btn-primary" id="btnConfirmPrompt">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知 -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/static/app.js?v=20261228-8"></script>
+</body>
+</html>

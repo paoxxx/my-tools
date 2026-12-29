@@ -23,7 +23,7 @@ body.exam-mode #topbar { display: none; }
 /* 顶部拖动条：位于红绿灯、侧边栏与三点按钮上方，整条畅通拖动不重叠 */
 #dragzone { position: fixed; left: 0; right: 0; top: 0; height: 34px; z-index: 15; -webkit-app-region: drag; }
 
-#zenbtn, .setmenu, .keyspanel, .ebar, .mindbar, .lockchip, .ctxmenu, .fontpop, .lspop, .skinpop { -webkit-app-region: no-drag; }
+.setmenu, .keyspanel, .ebar, .mindbar, .lockchip, .ctxmenu, .fontpop, .lspop, .skinpop { -webkit-app-region: no-drag; }
 .icon-btn { width: 32px; height: 32px; border-radius: 9px; border: none; background: var(--pill); box-shadow: 0 2px 8px rgba(0,0,0,.12); display: inline-flex; align-items: center; justify-content: center; font-size: 18px; }
 .icon-btn:hover { background: #fff; }
 .icon-btn:disabled { opacity: .35; cursor: default; }
@@ -109,8 +109,11 @@ body.tool-anno #options .mbtn { padding: 0 4px; }
 #main { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; }
 #sidebar { width: 0; overflow: hidden; padding-top: 84px; background: #F7F7F3; border-right: 1px solid var(--bar-line); transition: width .18s; flex-shrink: 0; display: flex; flex-direction: column; }
 #sidebar.open { width: 260px; }
-#btn-new { margin: 12px; height: 36px; border: none; border-radius: 10px; background: var(--accent); color: #fff; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 4px; }
-#notelist { overflow-y: auto; flex: 1; padding: 0 8px 12px; }
+#btn-new { margin: 8px 12px 10px; height: 34px; border: none; border-radius: 10px; background: var(--accent); color: #fff; font-size: 13.5px; display: flex; align-items: center; justify-content: center; gap: 4px; flex-shrink: 0; }
+.sb-btn-row { display: flex; gap: 6px; margin: 8px 12px 10px; flex-shrink: 0; }
+#btn-new-mind { flex: 1; height: 34px; border: none; border-radius: 10px; background: var(--accent); color: #fff; font-size: 13.5px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+#btn-import-mind { height: 34px; padding: 0 11px; border: 1px solid #d5d8cd; border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+#notelist, #mindlist { overflow-y: auto; flex: 1; padding: 0 8px 12px; }
 .note { padding: 9px 10px; border-radius: 9px; cursor: pointer; position: relative; }
 .note:hover { background: #ededE6; }
 .note.on { background: var(--accent-soft); }
@@ -150,7 +153,28 @@ body.tool-text #textlayer { cursor: text; }
 body.tool-hand #overlay { cursor: grab; }
 body.tool-laser #overlay { cursor: none; }
 body.tool-straight #overlay { cursor: crosshair; }
-#laser { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 50; }
+#laser-stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2147483647;
+}
+#laser-stage::backdrop { display: none; }
+#laser-stage:popover-open { display: block !important; }
+#laser { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 2147483647; display: block; }
+body.laser-overlay,
+body.laser-overlay *,
+body.laser-overlay dialog,
+body.laser-overlay dialog * {
+  cursor: none !important;
+}
 .sw.custom { position: relative; background: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; color: #555; overflow: hidden; }
 .colorinput { position: absolute; opacity: 0; width: 1px; height: 1px; left: 50%; top: 100%; pointer-events: none; }
 .lvbtn { width: 26px; height: 26px; border: none; border-radius: 7px; background: transparent; display: flex; align-items: center; justify-content: center; padding: 0; }
@@ -234,10 +258,6 @@ body.tool-lasso #overlay { cursor: crosshair; }
 .ebar input.szin::-webkit-inner-spin-button { -webkit-appearance: none; }
 .ebar button.on { background: #e8e8e1; }
 .tool.collapse { width: 26px; font-size: 15px; color: #8a8a83; }
-body.zen #topbar { display: none; }
-#zenbtn { display: none; position: fixed; z-index: 60; width: 46px; height: 46px; border-radius: 50%; border: none; background: #FBFBF8; box-shadow: 0 2px 12px rgba(0,0,0,.18); font-size: 22px; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
-body.zen #zenbtn { display: flex; }
-#zenbtn .bar { position: absolute; left: 14px; right: 14px; bottom: 8px; height: 3px; border-radius: 2px; }
 .setmenu { position: absolute; right: 14px; top: 80px; width: 270px; background: #fff; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 8px; z-index: 40; font-size: 13.5px; -webkit-app-region: no-drag; }
 .setmenu .row { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px; border-radius: 8px; }
 .setmenu .sub { color: var(--muted); font-size: 12px; padding: 0 8px 6px; }

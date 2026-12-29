@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>考场视频采集器 · SceneClipper</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">SC</div>
+        <div>
+          <h1>考场视频采集器 <span class="brand-sub">SceneClipper</span></h1>
+          <p class="subtitle">纯净无 UI 原画提取 · 支持时间截取与静音 · 一键直达 NotePro-Next 考场场景库</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="env-pills" id="envPills">
+          <span class="pill loading">检测环境中...</span>
+        </div>
+        <button class="btn btn-ghost" id="btnOpenDownloads" title="在访达中打开下载归档目录">下载目录</button>
+        <button class="btn btn-ghost" id="btnOpenNotePro" title="在访达中打开 NotePro-Next 考场场景库">NotePro-Next 场景库</button>
+        <button class="btn btn-danger" id="btnShutdown" title="退出本地后台服务">停止服务</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- 左侧：新建任务 -->
+      <section class="card composer">
+        <div class="tabs">
+          <button class="tab active" data-tab="url">链接原画采集（支持批量）</button>
+          <button class="tab" data-tab="local">本地视频裁剪 / 静音</button>
+        </div>
+
+        <!-- Tab 1: URL 采集 -->
+        <form id="urlForm" class="tab-panel active">
+          <div class="field">
+            <label for="urlInput">视频链接（抖音 / B站 / 小红书，可直接贴 App 分享整段文字，每行一条）</label>
+            <textarea
+              id="urlInput"
+              rows="4"
+              placeholder="例如：&#10;https://www.bilibili.com/video/BVxxxxxxxx&#10;或直接粘贴抖音/小红书分享口令，工具会自动提取其中的链接"
+            ></textarea>
+            <div class="field-hint" id="urlDetectHint">支持单条或一次粘贴多条公开视频链接</div>
+          </div>
+
+          <div class="field">
+            <label for="customNameInput">自定义场景名（单条时生效，留空则自动按「日期_平台_标题」命名）</label>
+            <input id="customNameInput" type="text" placeholder="例如：省考面试考场-主考官视角" />
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="startTimeInput">截取开始时间（选填）</label>
+              <input id="startTimeInput" type="text" placeholder="如 00:10 或 10（留空从头开始）" />
+            </div>
+            <div class="field">
+              <label for="endTimeInput">截取结束时间（选填）</label>
+              <input id="endTimeInput" type="text" placeholder="如 01:05 或 65（留空到结尾）" />
+            </div>
+          </div>
+
+          <div class="toggles">
+            <label class="switch-row">
+              <input type="checkbox" id="muteCheck" />
+              <span>
+                <strong>去除原声（静音）</strong>
+                <small>做纯画面考场循环背景时勾选，保持原画质仅移除音轨</small>
+              </span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="syncNoteProCheck" checked />
+              <span>
+                <strong>自动同步到 NotePro-Next 考场场景库</strong>
+                <small>原画提取完成后自动复制到 ~/Documents/NotePro-Next/scenes</small>
+              </span>
+            </label>
+          </div>
+
+          <div class="form-footer">
+            <button type="submit" class="btn btn-primary btn-block" id="btnSubmitUrl">开始原画提取</button>
+          </div>
+        </form>
+
+        <!-- Tab 2: 本地视频裁剪/静音 -->
+        <form id="localForm" class="tab-panel">
+          <div class="dropzone" id="dropzone">
+            <input type="file" id="localFileInput" accept="video/*,.mp4,.mov,.m4v,.webm,.mkv" hidden />
+            <div class="dropzone-icon">🎬</div>
+            <div class="dropzone-title" id="dropzoneTitle">点击选择视频，或把视频文件拖到这里</div>
+            <div class="dropzone-sub">支持 MP4 / MOV / WebM / MKV · 保持原画质快速截取片段、去原声并同步 NotePro-Next</div>
+          </div>
+
+          <div class="field" style="margin-top: 14px;">
+            <label for="localCustomName">自定义场景名（留空沿用原文件名）</label>
+            <input id="localCustomName" type="text" placeholder="例如：国考考场循环背景" />
+          </div>
+
+          <div class="row-2">
+            <div class="field">
+              <label for="localStartTime">截取开始时间（选填）</label>
+              <input id="localStartTime" type="text" placeholder="如 00:05" />
+            </div>
+            <div class="field">
+              <label for="localEndTime">截取结束时间（选填）</label>
+              <input id="localEndTime" type="text" placeholder="如 00:45" />
+            </div>
+          </div>
+
+          <div class="toggles">
+            <label class="switch-row">
+              <input type="checkbox" id="localMuteCheck" />
+              <span>
+                <strong>去除原声（静音）</strong>
+                <small>仅保留画面，适合 NotePro-Next 考场场景静音循环</small>
+              </span>
+            </label>
+            <label class="switch-row">
+              <input type="checkbox" id="localSyncCheck" checked />
+              <span>
+                <strong>自动同步到 NotePro-Next 考场场景库</strong>
+                <small>压制完成后自动复制一份进考场场景仓库</small>
+              </span>
+            </label>
+          </div>
+
+          <div class="form-footer">
+            <button type="submit" class="btn btn-primary btn-block" id="btnSubmitLocal">开始原画处理</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 右侧：任务队列与历史 -->
+      <section class="card queue-panel">
+        <div class="panel-header">
+          <div>
+            <h2>处理队列与成品 <span class="count-badge" id="taskCount">0</span></h2>
+            <p class="panel-desc">Chrome 插件发送过来的视频也会实时出现在这里</p>
+          </div>
+          <div class="conn-status" id="connStatus">
+            <span class="dot"></span> 实时连接中
+          </div>
+        </div>
+
+        <div class="task-list" id="taskList">
+          <div class="empty-state">
+            <div class="empty-icon">📼</div>
+            <p>还没有任务</p>
+            <span>在左侧粘贴链接，或在 Chrome 看视频时点击右上角「考场视频采集器」图标一键发送</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 视频预览弹窗 -->
+  <div class="modal" id="previewModal" hidden>
+    <div class="modal-backdrop" id="previewBackdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="previewTitle">成品预览</h3>
+          <p id="previewMeta"></p>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btnClosePreview">关闭</button>
+      </div>
+      <video id="previewVideo" controls loop playsinline></video>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="/app.js"></script>
+</body>
+</html>

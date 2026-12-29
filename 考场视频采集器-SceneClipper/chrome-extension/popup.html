@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>考场视频采集器</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup">
+    <header class="head">
+      <div class="logo">SC</div>
+      <div class="head-text">
+        <h1>考场视频采集器</h1>
+        <div class="status" id="serverStatus">正在连接本地服务...</div>
+      </div>
+    </header>
+
+    <div class="offline-box" id="offlineBox" hidden>
+      <p>本地服务尚未启动</p>
+      <small>请先打开应用程序里的 <strong>考场视频采集器</strong>（或双击 <strong>启动采集器.command</strong>），再点击下方重试。</small>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnRetry">重新检测</button>
+    </div>
+
+    <form id="clipForm">
+      <div class="field">
+        <label>当前页面链接</label>
+        <input type="text" id="urlInput" placeholder="https://..." />
+      </div>
+
+      <div class="field">
+        <label>场景名称（可选，留空自动用视频标题）</label>
+        <input type="text" id="nameInput" placeholder="例如：省考面试考场视角" />
+      </div>
+
+      <div class="row-2">
+        <div class="field">
+          <label>开始时间（选填）</label>
+          <input type="text" id="startInput" placeholder="00:00" />
+        </div>
+        <div class="field">
+          <label>结束时间（选填）</label>
+          <input type="text" id="endInput" placeholder="留空到结尾" />
+        </div>
+      </div>
+
+      <label class="check-row">
+        <input type="checkbox" id="muteCheck" />
+        <span>去除原声（静音 · 纯画面考场循环）</span>
+      </label>
+
+      <label class="check-row">
+        <input type="checkbox" id="syncCheck" checked />
+        <span>完成后自动同步到 NotePro-Next 场景库</span>
+      </label>
+
+      <div class="actions">
+        <button type="submit" class="btn btn-primary" id="btnSend">一键原画提取</button>
+        <button type="button" class="btn btn-ghost" id="btnOpenPanel">控制台</button>
+      </div>
+    </form>
+
+    <div class="msg" id="msgBox" hidden></div>
+    <div class="recent" id="recentBox" hidden>
+      <div class="recent-title">最近任务</div>
+      <div id="recentList"></div>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

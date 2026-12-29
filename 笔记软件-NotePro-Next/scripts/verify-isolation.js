@@ -21,8 +21,9 @@ expect(installer.includes('com.laobob.notepro-next'), 'bundle identifier is not 
 
 for (const file of [
   'main.js', 'preload.js', 'docx.js', 'share-files.js',
-  'src/pdf/library.js', 'src/recorder/manager.js', 'src/recorder/meeting-link.js', 'src/controller/bridge.js',
-  'controller/main.js', 'controller/preload.js', 'controller/controller.js',
+  'src/mind/xmind-codec.js', 'src/mind/store.js',
+  'src/pdf/library.js', 'src/browser/incognito.js', 'src/lesson/manager.js', 'src/recorder/manager.js', 'src/recorder/doubao-asr.js', 'src/recorder/transcript.js', 'src/recorder/meeting-link.js', 'src/controller/bridge.js',
+  'controller/main.js', 'controller/preload.js', 'controller/controller.js', 'controller/sidebar.js', 'controller/lessons.js',
   ...fs.readdirSync(path.join(root, 'src/js')).filter((x) => x.endsWith('.js')).map((x) => `src/js/${x}`),
 ]) {
   try { new Function(read(file)); } catch (error) { failures.push(`${file}: ${error.message}`); }

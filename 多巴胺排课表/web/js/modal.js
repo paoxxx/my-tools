@@ -1,12 +1,14 @@
-// 弹窗管理模块：课程编辑（含费用与冲突预警）、排课收入记账本、学员档案编辑、课程积木编辑、时间标尺设置
+// 弹窗管理模块：课程编辑（含正式/试听计价、收款状态与冲突预警）、学员档案编辑、课程积木编辑、时间标尺设置
 import { DOPAMINE_PALETTE, getColorById, FLUORESCENT_PRESETS, DEFAULT_FLUORESCENT_MARKS } from './palette.js';
 import { minutesToTime, timeToMinutes, formatMoney, getWeekDates } from './timeUtils.js';
+import { inferLessonType } from './store.js';
 import { escapeHtml } from './grid.js';
 
 const overlay = document.getElementById('modalOverlay');
 const card = document.getElementById('modalCard');
 
 export function closeModal() {
+  card.classList.remove('is-wide');
   overlay.classList.add('hidden');
   card.innerHTML = '';
 }
@@ -37,17 +39,23 @@ function bindColorPicker(container, onChange) {
   });
 }
 
-// 1. 排课 / 编辑课程弹窗（含费用设置、荧光特殊标记选择 & 实时重复时间检测）
+// 1. 排课 / 编辑课程弹窗（含正式/试听课计价、收款状态、荧光特殊标记 & 实时重复时间检测）
 export function openLessonModal(store, initialData, onSubmit, onDelete) {
   const isEdit = Boolean(initialData.id);
   let selectedColor = initialData.colorId || 'pink';
   let selectedStatus = initialData.status || 'planned';
   let selectedMarkId = initialData.markId || '';
-  const isBillable = initialData.billable !== false;
+  let selectedType = inferLessonType(initialData);
+  let selectedPricingMode = initialData.pricingMode || (
+    initialData.billable === false
+      ? 'free'
+      : (initialData.customFee !== null && initialData.customFee !== undefined && initialData.customFee !== '' ? 'custom' : 'auto')
+  );
   const students = store.data.students;
   const marks = store.data.marks || [];
-  const rate = store.data.settings.hourlyRate || 200;
+  const pricing = store.getPricing();
 
+  card.classList.remove('is-wide');
   card.innerHTML = `
     <div class="modal-header">
       <h3 class="modal-title">${isEdit ? '编辑课程安排' : '快速排一节新课'}</h3>
@@ -106,17 +114,26 @@ export function openLessonModal(store, initialData, onSubmit, onDelete) {
         <button type="button" class="preset-btn" data-dur="120">2小时</button>
       </div>
 
-      <div class="form-row">
+      <!-- 课型与计价规则区 -->
+      <div class="lesson-pricing-box">
         <div class="field">
-          <label>🪙 本节收入费用（留空按 ¥${rate}/h 自动算）</label>
-          <input id="fCustomFee" type="number" min="0" step="10" placeholder="自动：${formatMoney(((initialData.endMin - initialData.startMin) / 60) * rate)}" value="${initialData.customFee ?? ''}" />
+          <label>课型分类与计价方式</label>
+          <div class="status-pills" id="lessonTypePills">
+            <button type="button" class="status-opt${selectedType === 'regular' ? ' active' : ''}" data-ltype="regular">📘 正式课</button>
+            <button type="button" class="status-opt${selectedType === 'trial' ? ' active' : ''}" data-ltype="trial">🎁 试听课</button>
+            <button type="button" class="status-opt${selectedType === 'other' ? ' active' : ''}" data-ltype="other">📝 教研/不计费</button>
+          </div>
         </div>
-        <div class="field" style="justify-content:flex-end;">
-          <label style="display:flex;align-items:center;gap:7px;height:38px;cursor:pointer;">
-            <input id="fBillable" type="checkbox" ${isBillable ? 'checked' : ''} style="width:16px;height:16px;" />
-            <span>计入当日与记账本收入</span>
-          </label>
+
+        <div id="pricingModeRow" class="field" style="margin-top:8px;">
+          <div class="status-pills" id="pricingModePills"></div>
         </div>
+
+        <div class="field" style="margin-top:8px;">
+          <label id="feeInputLabel">🪙 本节费用（留空按规则自动计算）</label>
+          <input id="fCustomFee" type="number" min="0" step="10" placeholder="自动计算" value="${initialData.customFee ?? ''}" />
+        </div>
+        <div id="liveFeePreview" class="live-fee-preview"></div>
       </div>
 
       <div class="field">
@@ -165,14 +182,54 @@ export function openLessonModal(store, initialData, onSubmit, onDelete) {
   const fStart = card.querySelector('#fStart');
   const fEnd = card.querySelector('#fEnd');
   const fCustomFee = card.querySelector('#fCustomFee');
-  const fBillable = card.querySelector('#fBillable');
   const warnBox = card.querySelector('#modalConflictWarn');
+  const pricingModePills = card.querySelector('#pricingModePills');
+  const liveFeePreview = card.querySelector('#liveFeePreview');
+
+  function renderPricingModePills() {
+    if (selectedType === 'trial') {
+      const defText = pricing.trialDefaultPaid
+        ? `默认收费(¥${pricing.trialRate}${pricing.trialMode === 'hourly' ? '/h' : '/次'})`
+        : '默认免费(¥0)';
+      pricingModePills.innerHTML = `
+        <button type="button" class="status-opt${selectedPricingMode === 'auto' ? ' active' : ''}" data-pmode="auto">⚙️ ${defText}</button>
+        <button type="button" class="status-opt${selectedPricingMode === 'free' ? ' active' : ''}" data-pmode="free">🆓 本节免费试听</button>
+        <button type="button" class="status-opt${selectedPricingMode === 'paid_trial' ? ' active' : ''}" data-pmode="paid_trial">💰 本节付费试听</button>
+        <button type="button" class="status-opt${selectedPricingMode === 'custom' ? ' active' : ''}" data-pmode="custom">✎ 一口价</button>
+      `;
+    } else if (selectedType === 'other') {
+      pricingModePills.innerHTML = `
+        <button type="button" class="status-opt active" data-pmode="free">📝 教研/内部事务不计费 (¥0)</button>
+      `;
+    } else {
+      pricingModePills.innerHTML = `
+        <button type="button" class="status-opt${selectedPricingMode === 'auto' ? ' active' : ''}" data-pmode="auto">⚙️ 按正式课规则</button>
+        <button type="button" class="status-opt${selectedPricingMode === 'free' ? ' active' : ''}" data-pmode="free">🆓 本节免单(¥0)</button>
+        <button type="button" class="status-opt${selectedPricingMode === 'custom' ? ' active' : ''}" data-pmode="custom">✎ 自定义一口价</button>
+      `;
+    }
+  }
 
   const checkLiveConflictAndFee = () => {
     const sMin = timeToMinutes(fStart.value);
     const eMin = timeToMinutes(fEnd.value);
     if (eMin > sMin) {
-      fCustomFee.placeholder = `自动：${formatMoney(((eMin - sMin) / 60) * rate)}`;
+      const customRaw = fCustomFee.value.trim();
+      const simLesson = {
+        title: fTitle.value.trim() || '一对一课程',
+        studentName: fStudent.value.trim(),
+        startMin: sMin,
+        endMin: eMin,
+        status: selectedStatus,
+        lessonType: selectedType,
+        pricingMode: customRaw !== '' ? 'custom' : selectedPricingMode,
+        billable: selectedType !== 'other' && selectedPricingMode !== 'free',
+        customFee: customRaw !== '' ? Number(customRaw) : null,
+      };
+      const detail = store.getLessonPricingDetail(simLesson);
+      fCustomFee.placeholder = detail.fee > 0 ? `当前按规则：${formatMoney(detail.fee)}` : '当前：¥0（免费）';
+      liveFeePreview.innerHTML = `<span>计费预览：<strong>${detail.fee > 0 ? formatMoney(detail.fee) : '¥0 免费'}</strong>（${escapeHtml(detail.ruleDesc)}）</span>`;
+
       const hits = store.findConflicts(fDate.value, sMin, eMin, initialData.id || null);
       if (hits.length) {
         warnBox.classList.remove('hidden');
@@ -183,14 +240,64 @@ export function openLessonModal(store, initialData, onSubmit, onDelete) {
     }
   };
 
+  renderPricingModePills();
   fDate.addEventListener('change', checkLiveConflictAndFee);
   fStart.addEventListener('change', checkLiveConflictAndFee);
   fEnd.addEventListener('change', checkLiveConflictAndFee);
+  fCustomFee.addEventListener('input', () => {
+    if (fCustomFee.value.trim() !== '') {
+      selectedPricingMode = 'custom';
+      renderPricingModePills();
+    } else if (selectedPricingMode === 'custom') {
+      selectedPricingMode = 'auto';
+      renderPricingModePills();
+    }
+    checkLiveConflictAndFee();
+  });
+  fTitle.addEventListener('input', () => {
+    if (/试听/.test(fTitle.value) && selectedType !== 'trial') {
+      selectedType = 'trial';
+      selectedPricingMode = 'auto';
+      card.querySelectorAll('#lessonTypePills .status-opt').forEach(b => b.classList.toggle('active', b.dataset.ltype === 'trial'));
+      renderPricingModePills();
+    }
+    checkLiveConflictAndFee();
+  });
   checkLiveConflictAndFee();
 
   const selectColorUI = (cid) => {
     selectedColor = cid;
   };
+
+  card.querySelector('#lessonTypePills')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ltype]');
+    if (!btn) return;
+    selectedType = btn.dataset.ltype;
+    if (selectedType === 'other') {
+      selectedPricingMode = 'free';
+      fCustomFee.value = '';
+    } else if (selectedPricingMode === 'paid_trial' && selectedType !== 'trial') {
+      selectedPricingMode = 'auto';
+    } else if (selectedType !== 'other' && selectedPricingMode === 'free') {
+      selectedPricingMode = 'auto';
+    }
+    card.querySelectorAll('#lessonTypePills .status-opt').forEach(b => b.classList.toggle('active', b === btn));
+    renderPricingModePills();
+    checkLiveConflictAndFee();
+  });
+
+  pricingModePills.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pmode]');
+    if (!btn) return;
+    selectedPricingMode = btn.dataset.pmode;
+    if (selectedPricingMode !== 'custom') {
+      fCustomFee.value = '';
+    } else {
+      fCustomFee.focus();
+    }
+    renderPricingModePills();
+    checkLiveConflictAndFee();
+  });
 
   card.querySelector('#markSelectPills')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-pick-mark]');
@@ -207,6 +314,7 @@ export function openLessonModal(store, initialData, onSubmit, onDelete) {
     if (!fTitle.value.trim() && pill.dataset.stuCourse) {
       fTitle.value = pill.dataset.stuCourse;
     }
+    checkLiveConflictAndFee();
   });
 
   fStudent.addEventListener('input', () => {
@@ -223,7 +331,10 @@ export function openLessonModal(store, initialData, onSubmit, onDelete) {
       if (!mod) return;
       fTitle.value = mod.title;
       selectColorUI(mod.colorId);
-      fBillable.checked = mod.billable !== false;
+      selectedType = inferLessonType({ title: mod.title, studentName: fStudent.value.trim() });
+      selectedPricingMode = mod.billable === false ? 'free' : 'auto';
+      card.querySelectorAll('#lessonTypePills .status-opt').forEach(b => b.classList.toggle('active', b.dataset.ltype === selectedType));
+      renderPricingModePills();
       const startM = timeToMinutes(fStart.value);
       fEnd.value = minutesToTime(Math.min(24 * 60, startM + mod.duration));
       if (!card.querySelector('#fNote').value.trim() && mod.note) {
@@ -246,7 +357,8 @@ export function openLessonModal(store, initialData, onSubmit, onDelete) {
     const btn = e.target.closest('[data-status]');
     if (!btn) return;
     selectedStatus = btn.dataset.status;
-    card.querySelectorAll('.status-opt').forEach(b => b.classList.toggle('active', b === btn));
+    card.querySelectorAll('#statusPills .status-opt').forEach(b => b.classList.toggle('active', b === btn));
+    checkLiveConflictAndFee();
   });
 
   card.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal));
@@ -263,6 +375,9 @@ export function openLessonModal(store, initialData, onSubmit, onDelete) {
     if (eMin <= sMin) eMin = Math.min(24 * 60, sMin + store.data.settings.snapMinutes);
 
     const customFeeRaw = fCustomFee.value.trim();
+    const finalPricingMode = customFeeRaw !== '' ? 'custom' : selectedPricingMode;
+    const isBillable = selectedType !== 'other' && finalPricingMode !== 'free';
+
     onSubmit({
       id: initialData.id,
       studentName: fStudent.value.trim(),
@@ -274,7 +389,9 @@ export function openLessonModal(store, initialData, onSubmit, onDelete) {
       colorId: selectedColor,
       markId: selectedMarkId,
       note: card.querySelector('#fNote').value.trim(),
-      billable: fBillable.checked,
+      lessonType: selectedType,
+      pricingMode: finalPricingMode,
+      billable: isBillable,
       customFee: customFeeRaw === '' ? null : Number(customFeeRaw),
     });
     closeModal();
@@ -823,4 +940,41 @@ export function openMarksManagerModal(store, onSaveMarks) {
 
   overlay.classList.remove('hidden');
   renderList();
+}
+
+// 7. 清空所有课程与学员确认弹窗（保留个人设置、计价规则、荧光标记与课程积木，支持 ⌘Z 撤销）
+export function openClearAllModal(store, onConfirm) {
+  const lessonCount = store.data.lessons.length;
+  const studentCount = store.data.students.length;
+
+  card.classList.remove('is-wide');
+  card.innerHTML = `
+    <div class="modal-header">
+      <h3 class="modal-title">🧹 清空所有课程与学员</h3>
+      <button type="button" class="modal-close" data-close>×</button>
+    </div>
+    <div class="form-grid">
+      <p style="margin:0;font-size:13px;line-height:1.6;color:var(--text-secondary);">
+        当前共有 <strong>${lessonCount}</strong> 节课程、<strong>${studentCount}</strong> 名学员。清空后将保留你的皮肤配色、计价规则、荧光标记与课程积木，且支持按 <strong>⌘Z</strong> 立即撤销。
+      </p>
+      <label class="checkbox-row" style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:8px 10px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border-light);color:var(--text-primary);">
+        <input id="chkClearStudents" type="checkbox" checked />
+        <span>同时清空学员名册（共 ${studentCount} 人）</span>
+      </label>
+      <div class="modal-footer" style="margin-top:4px;">
+        <button type="button" class="btn-secondary" data-close>取消</button>
+        <div class="modal-footer-right">
+          <button type="button" id="btnConfirmClearAll" class="btn-danger">确认清空</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  overlay.classList.remove('hidden');
+  card.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', closeModal));
+  card.querySelector('#btnConfirmClearAll').addEventListener('click', () => {
+    const clearStudents = Boolean(card.querySelector('#chkClearStudents')?.checked);
+    closeModal();
+    onConfirm({ clearStudents });
+  });
 }

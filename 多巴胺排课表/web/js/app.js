@@ -1,6 +1,7 @@
-// 主入口控制器：串联时间专享15色彩虹、荧光粗框标记、悬浮详情气泡、左下角浮动排课台、记账本与双指捏合多周地图
+// 主入口控制器：极致清爽顶栏 +「⋯」杂项菜单 + 4套皮肤切换 + 齿轮动效震感 + Apple 风格整月视图
 import { store } from './store.js';
-import { isNativeMacApp, openJsonFile } from './bridge.js';
+import { isNativeMacApp, openJsonFile, triggerHapticTick } from './bridge.js';
+import { THEME_OPTIONS, setActiveTheme } from './palette.js';
 import { renderCalendar, updateNowIndicator } from './grid.js';
 import { renderSidebar } from './sidebar.js';
 import { setupDragEngine } from './drag.js';
@@ -10,16 +11,17 @@ import { setupWeekNavigator } from './weekNavigator.js';
 import { setupHoverTooltip } from './hoverTooltip.js';
 import {
   openLessonModal,
-  openLedgerModal,
   openRulerModal,
   openStudentModal,
   openModuleModal,
   openExportStudentModal,
   openMarksManagerModal,
+  openClearAllModal,
   closeModal,
 } from './modal.js';
+import { openFinanceModal } from './financeModal.js';
 import { exportSchedulePng, exportBackupJson } from './exporter.js';
-import { formatDateISO, getWeekDates, getMondayOfWeek, minutesToPx } from './timeUtils.js';
+import { formatDateISO, getDayRange, getMondayOfWeek, minutesToPx } from './timeUtils.js';
 
 function showToast(msg, type = 'default') {
   const container = document.getElementById('toastContainer');
@@ -35,16 +37,52 @@ function showToast(msg, type = 'default') {
   }, 2400);
 }
 
+function renderThemePicker() {
+  const grid = document.getElementById('themePickerGrid');
+  if (!grid) return;
+  const current = store.data.settings.themeId || 'dopamine';
+  grid.innerHTML = THEME_OPTIONS.map(t => `
+    <button type="button" class="theme-opt-btn${t.id === current ? ' active' : ''}" data-theme-pick="${t.id}" title="${t.desc}">
+      <span class="theme-swatch-ball" style="background:${t.preview}"></span>
+      <span class="theme-opt-name">${t.name}</span>
+    </button>
+  `).join('');
+}
+
 function syncTopbarControls() {
   const { settings } = store.data;
+  const themeId = settings.themeId || 'dopamine';
+  setActiveTheme(themeId);
   document.body.classList.add('card-style-vivid');
+  document.body.dataset.theme = themeId;
+  renderThemePicker();
 
   document.querySelectorAll('#snapSegment button').forEach(b => {
     b.classList.toggle('active', Number(b.dataset.snap) === settings.snapMinutes);
   });
-  document.getElementById('rulerSummary').textContent = `${settings.snapMinutes}分·${settings.hourHeight}px`;
+  const rulerSummary = document.getElementById('rulerSummary');
+  if (rulerSummary) rulerSummary.textContent = `${settings.snapMinutes}分·${settings.hourHeight}px`;
 
-  document.getElementById('btnUndo').disabled = !store.canUndo();
+  // 同步齿轮动效震感与底纹穿透开关状态
+  const hapticOn = settings.hapticEnabled !== false;
+  const hapticBadge = document.getElementById('hapticBadge');
+  if (hapticBadge) {
+    hapticBadge.classList.toggle('is-on', hapticOn);
+    hapticBadge.textContent = hapticOn ? '已开启' : '已关闭';
+  }
+  const wmOn = settings.watermarkPassthrough !== false;
+  const wmBadge = document.getElementById('watermarkBadge');
+  if (wmBadge) {
+    wmBadge.classList.toggle('is-on', wmOn);
+    wmBadge.textContent = wmOn ? '已开启' : '已关闭';
+  }
+  const pricingBadge = document.getElementById('pricingSummaryBadge');
+  if (pricingBadge) {
+    pricingBadge.textContent = store.getPricingSummaryText();
+  }
+
+  const undoBtn = document.getElementById('actUndo');
+  if (undoBtn) undoBtn.disabled = !store.canUndo();
 
   const filterChip = document.getElementById('filterChip');
   if (store.ui.filterStudent) {
@@ -55,6 +93,10 @@ function syncTopbarControls() {
   }
 
   document.getElementById('sidebar').classList.toggle('collapsed', store.ui.sidebarCollapsed);
+  const sidebarTxt = document.getElementById('actToggleSidebarText');
+  if (sidebarTxt) {
+    sidebarTxt.textContent = store.ui.sidebarCollapsed ? '展开学员名册 / 课程积木栏' : '收起左侧学员与积木栏';
+  }
 
   const floatingConsole = document.getElementById('floatingConsole');
   const body = document.getElementById('floatingConsoleBody');
@@ -66,10 +108,12 @@ function syncTopbarControls() {
 
 let weekNav = null;
 
-function openLedger(focusDateIso = '') {
-  openLedgerModal(store, focusDateIso, (newRate) => {
-    store.updateSettings({ hourlyRate: newRate });
-    showToast(`标准单价已更新为 ¥${newRate}/小时`, 'success');
+function openLedger(focusDateIso = '', initialTab = 'stats') {
+  openFinanceModal(store, {
+    initialTab: focusDateIso && initialTab === 'stats' ? 'ledger' : initialTab,
+    focusDateIso,
+    onEditLesson: (lesson) => openEditLesson(lesson),
+    onToast: showToast,
   });
 }
 
@@ -124,7 +168,7 @@ function renderAll() {
     onFilterStudent: (name) => store.setFilterStudent(name),
   });
 
-  weekNav?.refreshMap();
+  weekNav?.refreshMonthView();
 }
 
 function openQuickCreate(dateIso, startMin, endMin) {
@@ -178,9 +222,9 @@ function scrollToTime(targetMin = 8 * 60 + 30) {
 }
 
 function focusDateAndTime(dateObj, startMin = 8 * 60 + 30) {
-  weekNav?.exitMapMode(null);
+  weekNav?.exitMonthMode(null);
   const targetMonday = getMondayOfWeek(dateObj);
-  store.setWeekStart(targetMonday);
+  store.setWeekStart(targetMonday, true);
   scrollToTime(startMin);
 }
 
@@ -190,7 +234,7 @@ async function boot() {
   } else {
     document.querySelector('.topbar')?.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
-      if (e.target.closest('button, input, select, .week-nav, .ruler-bar, .filter-chip')) return;
+      if (e.target.closest('button, input, select, .week-nav, .filter-chip')) return;
       window.webkit?.messageHandlers?.nativeBridge?.postMessage({ action: 'dragWindow' });
     });
   }
@@ -199,26 +243,20 @@ async function boot() {
   await store.init();
   scrollToTime(8 * 60 + 30);
 
-  // 纵向周次导航：左右悬浮上下键 + 双指捏合多周日历地图（大力超限滑切已封存）
   weekNav = setupWeekNavigator(store, { onToast: showToast });
-
-  // 鼠标悬停课程详细信息气泡
   setupHoverTooltip(store);
 
-  // 独立浮动左下角文字排课台
   setupCommandConsole(store, {
     onFocusDate: (dateObj, startMin) => focusDateAndTime(dateObj, startMin),
     onToast: showToast,
   });
 
-  // 右键荧光特殊标记菜单（按用户自定义顺序）
   setupContextMenu(store, {
     onToast: showToast,
     onEditLesson: openEditLesson,
     onManageMarks: openMarksManager,
   });
 
-  // 拖拽交互引擎
   setupDragEngine(store, {
     onDropModule: (mod, date, startMin, endMin) => {
       const hits = store.findConflicts(date, startMin, endMin);
@@ -280,10 +318,10 @@ async function boot() {
     onRangeCreate: (date, startMin, endMin) => openQuickCreate(date, startMin, endMin),
   });
 
-  // 顶栏按钮事件
-  document.getElementById('btnToggleSidebar').addEventListener('click', () => {
-    store.ui.sidebarCollapsed = !store.ui.sidebarCollapsed;
-    syncTopbarControls();
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => renderAll(), 80);
   });
 
   // 左下角浮动排课台收起/展开
@@ -298,18 +336,60 @@ async function boot() {
     setTimeout(() => document.getElementById('nlpInput')?.focus(), 80);
   });
 
-  document.getElementById('btnPrevWeek').addEventListener('click', () => weekNav.switchWeek(-1));
-  document.getElementById('btnNextWeek').addEventListener('click', () => weekNav.switchWeek(1));
+  // 顶栏极简核心按钮
+  document.getElementById('btnPrevDay').addEventListener('click', (e) => {
+    weekNav.stepDaysAnimated(e.shiftKey ? -7 : -1);
+  });
+  document.getElementById('btnNextDay').addEventListener('click', (e) => {
+    weekNav.stepDaysAnimated(e.shiftKey ? 7 : 1);
+  });
   document.getElementById('btnToday').addEventListener('click', () => {
-    weekNav.exitMapMode(null);
+    weekNav.exitMonthMode(null);
     store.goToday();
     scrollToTime(8 * 60 + 30);
   });
-
   document.getElementById('btnLedger').addEventListener('click', () => openLedger(''));
-  document.getElementById('btnManageMarks').addEventListener('click', openMarksManager);
   document.getElementById('btnClearFilter').addEventListener('click', () => store.clearFilterStudent());
+  document.getElementById('btnQuickAdd').addEventListener('click', () => openQuickCreate());
 
+  // ===== 「⋯」三个点杂项菜单控制 =====
+  const moreBtn = document.getElementById('btnMoreMenu');
+  const morePop = document.getElementById('moreMenuPopover');
+
+  function closeMoreMenu() {
+    morePop.classList.add('hidden');
+    moreBtn.classList.remove('is-open');
+  }
+
+  moreBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isHidden = morePop.classList.contains('hidden');
+    if (isHidden) {
+      const rect = moreBtn.getBoundingClientRect();
+      morePop.style.top = `${rect.bottom + 8}px`;
+      morePop.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
+      morePop.classList.remove('hidden');
+      moreBtn.classList.add('is-open');
+    } else {
+      closeMoreMenu();
+    }
+  });
+
+  // 点击菜单内按钮：皮肤/吸附/震动不关闭菜单方便连续试看，其他功能点完收起菜单
+  morePop.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', closeMoreMenu);
+
+  // 皮肤一键切换
+  document.getElementById('themePickerGrid').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-theme-pick]');
+    if (!btn) return;
+    const id = btn.dataset.themePick;
+    const opt = THEME_OPTIONS.find(t => t.id === id);
+    store.updateSettings({ themeId: id });
+    showToast(`🎨 已切换为「${opt?.name || id}」皮肤`, 'success');
+  });
+
+  // 吸附精度切换
   document.getElementById('snapSegment').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-snap]');
     if (!btn) return;
@@ -319,88 +399,98 @@ async function boot() {
   });
 
   document.getElementById('btnRulerSettings').addEventListener('click', () => {
+    closeMoreMenu();
     openRulerModal(store, (patch) => {
       store.updateSettings(patch);
       showToast(`标尺已更新：${patch.snapMinutes}分吸附 · 行高 ${patch.hourHeight}px`, 'success');
     });
   });
 
-  document.getElementById('btnUndo').addEventListener('click', () => {
-    if (store.undo()) showToast('已撤销上一步操作');
+  document.getElementById('actToggleMap').addEventListener('click', closeMoreMenu);
+
+  document.getElementById('actToggleSidebar').addEventListener('click', () => {
+    closeMoreMenu();
+    store.ui.sidebarCollapsed = !store.ui.sidebarCollapsed;
+    syncTopbarControls();
+    setTimeout(() => renderAll(), 230);
   });
 
-  document.getElementById('btnCopyNextWeek').addEventListener('click', () => {
-    const weekDates = getWeekDates(store.ui.weekStart);
-    const count = store.copyWeekToNext(weekDates);
-    if (count > 0) {
-      weekNav.switchWeek(1);
-      showToast(`已将 ${count} 节课程复制到下一周！`, 'pink');
+  document.getElementById('actOpenMarks').addEventListener('click', () => {
+    closeMoreMenu();
+    openMarksManager();
+  });
+
+  document.getElementById('actOpenPricing').addEventListener('click', () => {
+    closeMoreMenu();
+    openLedger('', 'pricing');
+  });
+
+  document.getElementById('actOpenLedger').addEventListener('click', () => {
+    closeMoreMenu();
+    openLedger('', 'stats');
+  });
+
+  document.getElementById('actOpenBills').addEventListener('click', () => {
+    closeMoreMenu();
+    openLedger('', 'bills');
+  });
+
+  document.getElementById('actToggleHaptic').addEventListener('click', () => {
+    const next = store.data.settings.hapticEnabled === false;
+    store.updateSettings({ hapticEnabled: next });
+    if (next) {
+      triggerHapticTick('alignment');
+      showToast('⚙️ 已开启齿轮动效震感反馈', 'success');
     } else {
-      showToast('本周没有需要复制的新课程');
+      showToast('🔇 已关闭齿轮动效震感');
     }
   });
 
-  document.getElementById('btnQuickAdd').addEventListener('click', () => openQuickCreate());
+  document.getElementById('actToggleWatermark').addEventListener('click', () => {
+    const next = store.data.settings.watermarkPassthrough === false;
+    store.updateSettings({ watermarkPassthrough: next });
+    showToast(next ? '🔢 已开启小时底纹穿透气泡' : '已关闭气泡内小时底纹', 'success');
+  });
 
-  // 左侧 Tab 切换
-  document.querySelectorAll('.sidebar-tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      const target = tab.dataset.tab;
-      store.ui.activeTab = target;
-      document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.toggle('active', t === tab));
-      document.getElementById('panelModules').classList.toggle('active', target === 'modules');
-      document.getElementById('panelStudents').classList.toggle('active', target === 'students');
+  document.getElementById('actUndo').addEventListener('click', () => {
+    if (store.undo()) showToast('已撤销上一步操作');
+  });
+
+  document.getElementById('actCopyNextWeek').addEventListener('click', () => {
+    closeMoreMenu();
+    const cur7Days = getDayRange(store.ui.weekStart, 7);
+    const count = store.copyWeekToNext(cur7Days);
+    if (count > 0) {
+      weekNav.stepDaysAnimated(7);
+      showToast(`已将 ${count} 节课程复制到下一周！`, 'pink');
+    } else {
+      showToast('当前7天没有需要复制的新课程');
+    }
+  });
+
+  document.getElementById('actClearAll').addEventListener('click', () => {
+    closeMoreMenu();
+    if (!store.data.lessons.length && !store.data.students.length) {
+      showToast('当前课表与学员名册已经是空的');
+      return;
+    }
+    openClearAllModal(store, ({ clearStudents }) => {
+      const { lessonCount, studentCount } = store.clearAllSchedule({ clearStudents });
+      const parts = [];
+      if (lessonCount) parts.push(`${lessonCount} 节课程`);
+      if (studentCount) parts.push(`${studentCount} 名学员`);
+      showToast(parts.length ? `🧹 已清空 ${parts.join('、')}（可按 ⌘Z 撤销）` : '当前已为空', 'success');
     });
-  });
-
-  document.getElementById('btnAddModule').addEventListener('click', () => {
-    openModuleModal(null, (val) => {
-      store.addModule(val);
-      showToast(`已新建积木：${val.title}`, 'success');
-    });
-  });
-
-  document.getElementById('btnAddStudent').addEventListener('click', () => {
-    openStudentModal(null, (val) => {
-      store.addStudent(val);
-      showToast(`已记住学员：${val.name}`, 'pink');
-    });
-  });
-
-  document.getElementById('studentSearch').addEventListener('input', (e) => {
-    store.ui.studentSearch = e.target.value;
-    renderAll();
-  });
-
-  // 导出/工具下拉菜单
-  const exportBtn = document.getElementById('btnExportMenu');
-  const dropdown = document.getElementById('exportDropdown');
-
-  exportBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const rect = exportBtn.getBoundingClientRect();
-    dropdown.style.top = `${rect.bottom + 8}px`;
-    dropdown.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
-    dropdown.classList.toggle('hidden');
-  });
-
-  document.addEventListener('click', () => dropdown.classList.add('hidden'));
-
-  document.getElementById('actOpenLedger').addEventListener('click', () => openLedger(''));
-  document.getElementById('actOpenMarks').addEventListener('click', openMarksManager);
-
-  document.getElementById('actSeedDec27').addEventListener('click', () => {
-    const cnt = store.seedDec27Experiment(true);
-    focusDateAndTime(new Date(2026, 11, 27), 8 * 60 + 30);
-    showToast(`🧪 已在 12月27日(周日) 排满 15 小时（共 ${cnt} 节 · ¥3000）`, 'pink');
   });
 
   document.getElementById('actExportAllPng').addEventListener('click', async () => {
+    closeMoreMenu();
     const res = await exportSchedulePng(store, store.ui.filterStudent);
     if (res?.ok) showToast('高清课表图片已保存！', 'success');
   });
 
   document.getElementById('actExportStudentPng').addEventListener('click', () => {
+    closeMoreMenu();
     openExportStudentModal(store.data.students, async (name) => {
       const res = await exportSchedulePng(store, name);
       if (res?.ok) showToast(`已导出「${name}」专属课表图！`, 'success');
@@ -408,11 +498,13 @@ async function boot() {
   });
 
   document.getElementById('actExportJson').addEventListener('click', async () => {
+    closeMoreMenu();
     const res = await exportBackupJson(store);
     if (res?.ok) showToast('数据备份已保存！', 'success');
   });
 
   document.getElementById('actImportJson').addEventListener('click', async () => {
+    closeMoreMenu();
     const nativeRes = await openJsonFile();
     if (nativeRes?.ok && nativeRes.content) {
       try {
@@ -444,14 +536,44 @@ async function boot() {
     e.target.value = '';
   });
 
+  // 侧边栏 Tab 切换
+  document.querySelectorAll('.sidebar-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.tab;
+      store.ui.activeTab = target;
+      document.querySelectorAll('.sidebar-tab').forEach(t => t.classList.toggle('active', t === tab));
+      document.getElementById('panelModules').classList.toggle('active', target === 'modules');
+      document.getElementById('panelStudents').classList.toggle('active', target === 'students');
+    });
+  });
+
+  document.getElementById('btnAddModule').addEventListener('click', () => {
+    openModuleModal(null, (val) => {
+      store.addModule(val);
+      showToast(`已新建积木：${val.title}`, 'success');
+    });
+  });
+
+  document.getElementById('btnAddStudent').addEventListener('click', () => {
+    openStudentModal(null, (val) => {
+      store.addStudent(val);
+      showToast(`已记住学员：${val.name}`, 'pink');
+    });
+  });
+
+  document.getElementById('studentSearch').addEventListener('input', (e) => {
+    store.ui.studentSearch = e.target.value;
+    renderAll();
+  });
+
   document.addEventListener('keydown', (e) => {
     const modKey = e.metaKey || e.ctrlKey;
     const inInput = Boolean(e.target.closest('input, textarea, select'));
 
     if (e.key === 'Escape') {
       closeModal();
-      dropdown.classList.add('hidden');
-      if (weekNav.isMapMode()) weekNav.exitMapMode(null);
+      closeMoreMenu();
+      if (weekNav.isMonthMode()) weekNav.exitMonthMode(null);
       return;
     }
     if (modKey && e.key.toLowerCase() === 'z' && !inInput) {
@@ -470,7 +592,7 @@ async function boot() {
     if (store.undo()) showToast('已撤销上一步操作');
   };
   window.__triggerGoToday = () => {
-    weekNav.exitMapMode(null);
+    weekNav.exitMonthMode(null);
     store.goToday();
     scrollToTime(8 * 60 + 30);
   };

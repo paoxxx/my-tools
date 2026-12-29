@@ -29,6 +29,11 @@ export function setupDragEngine(store, callbacks) {
   }
 
   function findDayColumnAt(clientX, clientY) {
+    const vp = document.getElementById('dayColumnsViewport');
+    if (vp) {
+      const vpRect = vp.getBoundingClientRect();
+      if (clientX < vpRect.left || clientX > vpRect.right) return null;
+    }
     const cols = document.querySelectorAll('.day-column');
     for (const col of cols) {
       const rect = col.getBoundingClientRect();

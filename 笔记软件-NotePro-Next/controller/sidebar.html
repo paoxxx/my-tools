@@ -2,48 +2,326 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>NotePro-Next 侧边栏</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' file: data:; script-src 'self'">
+<title>NotePro-Next 控制器</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' file: data:; media-src 'self' file: data:; script-src 'self'">
 <link rel="stylesheet" href="../src/vendor/fonts/fonts.css">
 <link rel="stylesheet" href="../src/vendor/icons/tabler-icons.min.css">
+<link rel="stylesheet" href="controller.css">
 <link rel="stylesheet" href="sidebar.css">
 </head>
-<body>
+<body class="docked-controller">
 <div id="sb-shell">
-  <div class="sb-top">
-    <div class="sb-tabs" role="tablist" aria-label="侧边栏分类">
-      <button class="sb-tab" data-sb="notes" role="tab" aria-selected="false"><i class="ti ti-notes"></i> 笔记</button>
-      <button class="sb-tab on" data-sb="videos" role="tab" aria-selected="true"><i class="ti ti-movie"></i> 视频</button>
+  <!-- 上半区：固定侧边栏（笔记 / 视频 / 转录，与白板主界面同步同屏显示，高度随中间分隔条自适应） -->
+  <div id="sb-upper">
+    <div class="sb-top">
+      <div class="sb-win-btns" role="group" aria-label="窗口控制">
+        <button type="button" id="btn-win-close" class="sb-wbtn close" title="收起到程序坞" aria-label="关闭并收起到程序坞"><i class="ti ti-x"></i></button>
+        <button type="button" id="btn-win-min" class="sb-wbtn min" title="最小化收起到程序坞" aria-label="最小化收起到程序坞"><i class="ti ti-minus"></i></button>
+        <button type="button" id="btn-win-zoom" class="sb-wbtn zoom" title="不支持放大" aria-label="放大（不可用）" disabled aria-disabled="true"></button>
+      </div>
+      <div class="sb-tabs" role="tablist" aria-label="侧边栏分类">
+        <button class="sb-tab" data-sb="minds" role="tab" aria-selected="false"><i class="ti ti-hierarchy-2"></i> 导图</button>
+        <button class="sb-tab" data-sb="notes" role="tab" aria-selected="false"><i class="ti ti-notes"></i> 笔记</button>
+        <button class="sb-tab on" data-sb="videos" role="tab" aria-selected="true"><i class="ti ti-movie"></i> 视频</button>
+        <button class="sb-tab" data-sb="transcripts" role="tab" aria-selected="false"><i class="ti ti-file-text-ai"></i> 转录</button>
+        <!-- 教案功能已封存，保留结构与 lessons.js 源码按需随时可恢复 -->
+        <button class="sb-tab" data-sb="lessons" role="tab" aria-selected="false" hidden><i class="ti ti-book-2"></i> 教案</button>
+      </div>
     </div>
-    <button id="btn-sb-close" class="sb-close" title="收起侧边栏 (Esc)"><i class="ti ti-x"></i></button>
+
+    <!-- 导图栏（标准 .xmind 文件，官方 XMind 可直接打开，支持 .xmind / Markdown 导入） -->
+    <div id="sb-minds-pane" class="sb-pane" hidden>
+      <div class="vid-dir-bar">
+        <span class="vid-dir-name" id="sb-mind-dir-name">minds</span>
+        <button class="vid-dir-btn" id="btn-sb-mind-refresh" title="刷新导图列表"><i class="ti ti-refresh"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-mind-dir" title="更改导图保存位置"><i class="ti ti-folder-cog"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-mind-open" title="在访达中打开导图文件夹"><i class="ti ti-folder-open"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-mind-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
+      </div>
+      <div class="sb-mind-acts">
+        <button id="btn-sb-mind-new" class="sb-new"><i class="ti ti-plus"></i> 新建导图</button>
+        <button id="btn-sb-mind-import" class="sb-new sb-import" title="导入 XMind (.xmind) 或 Markdown (.md)"><i class="ti ti-file-import"></i> 导入</button>
+      </div>
+      <div id="sb-mindlist" class="sb-list"></div>
+    </div>
+
+    <!-- 笔记栏 -->
+    <div id="sb-notes-pane" class="sb-pane" hidden>
+      <div class="vid-dir-bar">
+        <span class="vid-dir-name" id="sb-note-dir-name">NotePro-Next</span>
+        <button class="vid-dir-btn" id="btn-sb-note-refresh" title="刷新笔记列表"><i class="ti ti-refresh"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-note-dir" title="更改笔记保存位置"><i class="ti ti-folder-cog"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-note-open" title="在访达中打开笔记文件夹"><i class="ti ti-folder-open"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-note-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
+      </div>
+      <button id="btn-sb-new" class="sb-new"><i class="ti ti-plus"></i> 新建笔记</button>
+      <div id="sb-notelist" class="sb-list"></div>
+    </div>
+
+    <!-- 视频栏 -->
+    <div id="sb-videos-pane" class="sb-pane">
+      <div class="vid-dir-bar">
+        <span class="vid-dir-name" id="sb-vid-dir-name">recordings</span>
+        <button class="vid-dir-btn" id="btn-sb-vid-refresh" title="刷新视频列表"><i class="ti ti-refresh"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-vid-dir" title="更改视频保存位置"><i class="ti ti-folder-cog"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-vid-open" title="在访达中打开"><i class="ti ti-folder-open"></i></button>
+        <button class="vid-dir-btn" id="btn-sb-vid-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
+      </div>
+      <div id="sb-videolist" class="sb-list"></div>
+      <div id="sb-sel-bar" hidden>
+        <span id="sb-sel-count">已选 0 个</span>
+        <div class="sb-sel-acts">
+          <button id="btn-sb-copy" class="sb-sel-copy" title="复制选中视频（⌘C，微信 ⌘V 直接发送）"><i class="ti ti-copy"></i> 复制</button>
+          <button id="btn-sb-clear-sel" class="sb-sel-clear" title="取消选择 (Esc)"><i class="ti ti-x"></i></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 转录栏（音频 MP3 列表 + 纵向实时/历史转文字 + 视频精准联动 + 豆包设置） -->
+    <div id="sb-transcripts-pane" class="sb-pane" hidden>
+      <!-- 列表子视图 -->
+      <div id="tr-list-view" class="tr-subview">
+        <div class="vid-dir-bar">
+          <button class="tr-rec-mini" id="btn-tr-rec" title="开始/停止录制（有小窗双录，无小窗纯内录）"><span class="dot"></span></button>
+          <span class="vid-dir-name" id="sb-tr-dir-name">audios</span>
+          <button class="vid-dir-btn" id="btn-tr-refresh" title="刷新录音与转录列表"><i class="ti ti-refresh"></i></button>
+          <button class="vid-dir-btn" id="btn-tr-dir" title="更改音频保存位置"><i class="ti ti-folder-cog"></i></button>
+          <button class="vid-dir-btn" id="btn-tr-open" title="在访达中打开音频文件夹"><i class="ti ti-folder-open"></i></button>
+          <button class="vid-dir-btn" id="btn-tr-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
+          <button class="vid-dir-btn tr-cfg-btn" id="btn-tr-settings" title="豆包语音大模型设置"><i class="ti ti-settings"></i><span class="cfg-dot" id="tr-cfg-dot" hidden></span></button>
+        </div>
+
+        <div id="tr-live-banner" class="tr-live-banner" hidden>
+          <div class="tr-live-head">
+            <span class="tr-live-dot"></span>
+            <span id="tr-live-title">正在系统内录…</span>
+            <span class="tr-live-open">查看实时转写 ›</span>
+          </div>
+          <div id="tr-live-snippet" class="tr-live-snippet">等待语音输入…</div>
+        </div>
+
+        <div id="sb-trlist" class="sb-list"></div>
+
+        <div id="tr-sel-bar" class="sb-sel-bar-sub" hidden>
+          <span id="tr-sel-count">已选 0 条</span>
+          <div class="sb-sel-acts">
+            <button id="btn-tr-copy-files" class="sb-sel-copy" title="复制选中 MP3 与分段 TXT（⌘C，微信 ⌘V 发送）"><i class="ti ti-copy"></i> 复制 MP3+TXT</button>
+            <button id="btn-tr-clear-sel" class="sb-sel-clear" title="取消选择 (Esc)"><i class="ti ti-x"></i></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 纵向转写详情子视图 -->
+      <div id="tr-detail-view" class="tr-subview" hidden>
+        <div class="tr-detail-top">
+          <button id="btn-tr-back" class="vid-dir-btn" title="返回转录列表"><i class="ti ti-chevron-left"></i></button>
+          <div class="tr-detail-meta">
+            <div id="tr-detail-title" class="tr-detail-title">转录详情</div>
+            <div id="tr-detail-sub" class="tr-detail-sub"></div>
+          </div>
+          <div class="tr-fs-ctrl" title="调整转录文字字号（⌘+ / ⌘- / ⌘0）">
+            <button id="btn-tr-fs-dec" type="button" class="tr-fs-btn" title="减小字号 (⌘-)">A-</button>
+            <span id="tr-fs-val" class="tr-fs-val">15</span>
+            <button id="btn-tr-fs-inc" type="button" class="tr-fs-btn" title="增大字号 (⌘+)">A+</button>
+          </div>
+          <button id="btn-tr-copy-txt" class="vid-dir-btn" title="复制分段文字"><i class="ti ti-copy"></i></button>
+          <button id="btn-tr-retrans" class="vid-dir-btn" title="豆包重新转文字"><i class="ti ti-sparkles"></i></button>
+          <button id="btn-tr-detail-settings" class="vid-dir-btn" title="豆包语音设置"><i class="ti ti-settings"></i></button>
+        </div>
+
+        <div id="tr-detail-status" class="tr-detail-status" hidden></div>
+        <div id="tr-body" class="tr-body"></div>
+
+        <div id="tr-player" class="tr-player" hidden>
+          <button id="btn-tr-play" class="tr-play-btn" title="播放/暂停本地 MP3"><i class="ti ti-player-play"></i></button>
+          <div class="tr-scrub-wrap">
+            <input id="tr-scrub" type="range" min="0" max="100" step="0.1" value="0">
+            <div class="tr-time-row">
+              <span id="tr-cur-time">00:00</span>
+              <span id="tr-dur-time">00:00</span>
+            </div>
+          </div>
+          <button id="btn-tr-open-vid" class="tr-vid-jump" title="在主窗口播放关联视频" hidden><i class="ti ti-movie"></i></button>
+        </div>
+        <audio id="tr-audio-el" preload="metadata"></audio>
+      </div>
+
+      <!-- 豆包语音设置面板 -->
+      <div id="tr-settings-mask" class="tr-settings-mask" hidden>
+        <div class="tr-settings-card" role="dialog" aria-label="豆包语音识别设置">
+          <div class="tr-set-head">
+            <span>豆包语音大模型设置</span>
+            <button id="btn-tr-set-close" class="vid-dir-btn" title="关闭"><i class="ti ti-x"></i></button>
+          </div>
+          <div class="tr-set-body">
+            <label class="tr-field">
+              <span>语音识别 App ID</span>
+              <input id="inp-asr-appid" type="text" placeholder="填写火山引擎 App ID" autocomplete="off">
+            </label>
+            <label class="tr-field">
+              <span>Token（Access Token）</span>
+              <div class="tr-pwd-wrap">
+                <input id="inp-asr-token" type="password" placeholder="填写 Access Token，后期可随时更换" autocomplete="off">
+                <button id="btn-asr-eye" type="button" class="vid-dir-btn" title="显示/隐藏 Token"><i class="ti ti-eye"></i></button>
+              </div>
+            </label>
+            <label class="tr-field">
+              <span>Resource ID</span>
+              <select id="sel-asr-res">
+                <option value="volc.seedasr.sauc.duration">豆包流式识别 2.0 (volc.seedasr.sauc.duration)</option>
+                <option value="volc.bigasr.sauc.duration">豆包流式识别 1.0 (volc.bigasr.sauc.duration)</option>
+                <option value="__custom__">自定义 Resource ID…</option>
+              </select>
+              <input id="inp-asr-res-custom" type="text" placeholder="输入自定义 Resource ID" hidden autocomplete="off">
+            </label>
+            <label class="tr-field">
+              <span>录音来源</span>
+              <select id="sel-asr-source">
+                <option value="system">系统内录（推荐，只录电脑播放的声音）</option>
+                <option value="meeting">仅腾讯会议应用音频</option>
+              </select>
+            </label>
+            <div class="tr-usage-box">
+              <div class="tr-usage-row">
+                <span>已用（小时）</span>
+                <div class="tr-usage-inputs">
+                  <input id="inp-asr-used" type="number" step="0.01" min="0" value="0">
+                  <span>/</span>
+                  <input id="inp-asr-quota" type="number" step="1" min="1" value="20">
+                  <button id="btn-asr-reset-usage" type="button" class="vid-dir-btn" title="清零已用时长"><i class="ti ti-rotate-ccw"></i></button>
+                </div>
+              </div>
+              <div class="tr-usage-bar"><span id="tr-usage-fill"></span></div>
+              <div class="tr-usage-hint">只统计本软件用量，可手动改成火山引擎控制台显示的数字</div>
+            </div>
+            <label class="tr-check">
+              <input id="chk-asr-keepfillers" type="checkbox" checked>
+              <span>原汁原味保留语气词与口头语（嗯、啊、呃、这个等）</span>
+            </label>
+            <label class="tr-check">
+              <input id="chk-asr-autopara" type="checkbox" checked>
+              <span>按停顿与面试序号词自动分段分行</span>
+            </label>
+            <div id="tr-set-msg" class="tr-set-msg" hidden></div>
+          </div>
+          <div class="tr-set-foot">
+            <button id="btn-asr-test" type="button" class="tr-btn-ghost">测试连接</button>
+            <button id="btn-asr-save" type="button" class="tr-btn-primary">保存设置</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 教案栏（单层级切换：Obsidian 文件夹/笔记列表 <-> 逐字稿提词阅读与 Markdown 编辑保存） -->
+    <div id="sb-lessons-pane" class="sb-pane" hidden>
+      <!-- 列表视图（与详情视图严格互斥，绝不同屏） -->
+      <div id="ls-list-view" class="ls-subview">
+        <div class="vid-dir-bar">
+          <span class="vid-dir-name" id="sb-ls-dir-name">Notes</span>
+          <button class="vid-dir-btn" id="btn-ls-refresh" title="刷新教案目录"><i class="ti ti-refresh"></i></button>
+          <button class="vid-dir-btn" id="btn-ls-new" title="新建教案 (.md)"><i class="ti ti-file-plus"></i></button>
+          <button class="vid-dir-btn" id="btn-ls-fold-all" title="展开/收起全部文件夹"><i class="ti ti-chevrons-up"></i></button>
+          <button class="vid-dir-btn" id="btn-ls-dir" title="更改教案文件夹位置"><i class="ti ti-folder-cog"></i></button>
+          <button class="vid-dir-btn" id="btn-ls-open" title="在访达中打开教案文件夹"><i class="ti ti-folder-open"></i></button>
+          <button class="vid-dir-btn" id="btn-ls-reset" title="恢复默认位置" hidden><i class="ti ti-arrow-back-up"></i></button>
+        </div>
+        <div class="ls-search-wrap">
+          <i class="ti ti-search ls-search-ico"></i>
+          <input id="ls-search" type="search" placeholder="搜索教案或文件夹…" autocomplete="off" spellcheck="false" aria-label="搜索教案或文件夹">
+          <button type="button" id="btn-ls-search-clear" class="ls-search-clear" title="清空搜索" hidden><i class="ti ti-x"></i></button>
+        </div>
+        <div id="ls-tree" class="sb-list ls-tree"></div>
+      </div>
+
+      <!-- 教案提词详情视图（点左上角返回列表再选笔记） -->
+      <div id="ls-detail-view" class="ls-subview" hidden>
+        <div class="ls-detail-top">
+          <button id="btn-ls-back" type="button" class="ls-back-btn" title="返回教案列表 (Esc)"><i class="ti ti-chevron-left"></i><span>列表</span></button>
+          <div class="ls-detail-meta">
+            <div class="ls-detail-title-row">
+              <span id="ls-dirty-dot" class="ls-dirty-dot" title="有未保存修改" hidden></span>
+              <span id="ls-detail-title" class="ls-detail-title">教案</span>
+            </div>
+            <div id="ls-detail-sub" class="ls-detail-sub"></div>
+          </div>
+        </div>
+        <div class="ls-detail-bar">
+          <div class="tr-fs-ctrl" title="调整提词字号（⌘+ / ⌘- / ⌘0）">
+            <button id="btn-ls-fs-dec" type="button" class="tr-fs-btn" title="缩小字体 (⌘-)">A-</button>
+            <span id="ls-fs-val" class="tr-fs-val">16</span>
+            <button id="btn-ls-fs-inc" type="button" class="tr-fs-btn" title="放大字体 (⌘+)">A+</button>
+          </div>
+          <div class="ls-bar-right">
+            <button id="btn-ls-lock" type="button" class="vid-dir-btn ls-lock-btn" title="只读防误改锁（点击上锁，上课提词防手滑改坏原稿）"><i class="ti ti-lock-open"></i></button>
+            <button id="btn-ls-toc" type="button" class="vid-dir-btn" title="大纲目录跳转"><i class="ti ti-list"></i></button>
+            <button id="btn-ls-history" type="button" class="vid-dir-btn" title="历史留底快照（改前自动备份，可一键恢复）"><i class="ti ti-history"></i></button>
+            <button id="btn-ls-mode" type="button" class="ls-mode-btn" title="切换 Markdown 编辑/预览 (⌘E)"><i class="ti ti-edit"></i><span>编辑</span></button>
+            <button id="btn-ls-save" type="button" class="ls-save-btn" title="保存修改 (⌘S)" hidden><i class="ti ti-device-floppy"></i><span>保存</span></button>
+            <button id="btn-ls-reload" type="button" class="vid-dir-btn" title="重新读取最新文件内容"><i class="ti ti-refresh"></i></button>
+            <button id="btn-ls-reveal" type="button" class="vid-dir-btn" title="在访达中定位此教案"><i class="ti ti-folder-open"></i></button>
+          </div>
+        </div>
+        <div id="ls-conflict-bar" class="ls-conflict-bar" hidden>
+          <div class="ls-conflict-msg"><i class="ti ti-alert-triangle"></i><span>检测到 Obsidian 或外部已更新此教案，已拦截覆盖以防丢稿</span></div>
+          <div class="ls-conflict-acts">
+            <button id="btn-ls-cf-load" type="button" class="ls-cf-btn primary">加载最新版（草稿留底）</button>
+            <button id="btn-ls-cf-force" type="button" class="ls-cf-btn warn">仍保存我的（原稿留底）</button>
+            <button id="btn-ls-cf-cancel" type="button" class="ls-cf-btn">取消</button>
+          </div>
+        </div>
+        <div id="ls-toc-pop" class="ls-toc-pop" hidden></div>
+        <div id="ls-history-pop" class="ls-history-pop" hidden></div>
+        <div id="ls-preview" class="ls-preview"></div>
+        <textarea id="ls-editor" class="ls-editor" hidden spellcheck="false" placeholder="在此编写 Markdown 教案（⌘S 保存，⌘E 预览）…"></textarea>
+      </div>
+    </div>
   </div>
 
-  <div id="sb-notes-pane" class="sb-pane" hidden>
-    <button id="btn-sb-new" class="sb-new"><i class="ti ti-plus"></i> 新建笔记</button>
-    <div id="sb-notelist" class="sb-list"></div>
+  <!-- 可上下拖动拉伸的水平分隔条（自由调节底部控制器区高度，双击恢复贴合高度） -->
+  <div id="sb-ctrl-splitter" role="separator" aria-orientation="horizontal" aria-label="上下拖动调节底部控制器高度" title="上下拖动调节控制器高度（双击自动贴合）">
+    <span class="sb-splitter-pill"></span>
   </div>
 
-  <div id="sb-videos-pane" class="sb-pane">
-    <div class="vid-dir-bar">
-      <span class="vid-dir-name" id="sb-vid-dir-name">recordings</span>
-      <button class="vid-dir-btn" id="btn-sb-vid-refresh" title="刷新视频列表"><i class="ti ti-refresh"></i></button>
-      <button class="vid-dir-btn" id="btn-sb-vid-dir" title="更改视频保存位置"><i class="ti ti-folder-cog"></i></button>
-      <button class="vid-dir-btn" id="btn-sb-vid-open" title="在访达中打开"><i class="ti ti-folder-open"></i></button>
-      <button class="vid-dir-btn" id="btn-sb-vid-reset" title="恢复默认保存位置" hidden><i class="ti ti-arrow-back-up"></i></button>
-    </div>
-    <div id="sb-videolist" class="sb-list"></div>
-    <div id="sb-sel-bar" hidden>
-      <span id="sb-sel-count">已选 0 个</span>
-      <div class="sb-sel-acts">
-        <button id="btn-sb-copy" class="sb-sel-copy" title="复制选中视频（⌘C，微信 ⌘V 直接发送）"><i class="ti ti-copy"></i> 复制</button>
-        <button id="btn-sb-clear-sel" class="sb-sel-clear" title="取消选择 (Esc)"><i class="ti ti-x"></i></button>
+  <!-- 下半区：内嵌于侧边栏底部的完整控制器区域 -->
+  <div id="sb-ctrl-dock" aria-label="快捷工具控制器">
+    <div id="shell">
+      <div id="shell-scroll">
+        <div id="clockbar" hidden aria-label="系统时间与讲课计时器">
+          <button id="btn-expand-upper" class="clock-btn expand-upper" title="展开上方侧边栏列表 (⌥⌘S)" aria-label="展开上方侧边栏列表" hidden><i class="ti ti-layout-sidebar-left-expand"></i></button>
+          <div class="clock-stack">
+            <div id="clock-now" class="clock-num" title="当前系统时间">00:00:00</div>
+            <div class="clock-dash" aria-hidden="true"></div>
+            <div id="clock-elapsed" class="clock-num" title="讲课计时">00:00:00</div>
+          </div>
+          <div class="clock-actions">
+            <button id="btn-clock-action" class="clock-btn" title="开始计时" aria-label="开始计时" aria-pressed="false"><i class="ti ti-player-play"></i></button>
+          </div>
+        </div>
+        <div id="bar">
+          <div id="tools"></div>
+          <div class="bar-end">
+            <button id="btn-manage" class="tool manage" title="调整工具栏（25 快捷槽 | 3 固定槽）"><i class="ti ti-adjustments-horizontal"></i></button>
+            <button id="btn-more" class="tool more" title="杂项与设置"><i class="ti ti-dots"></i></button>
+            <button id="btn-pin" class="tool pin" title="同层联动中（点击强制置顶）" aria-pressed="false"><i class="ti ti-pinned-off"></i></button>
+          </div>
+        </div>
+        <div id="options"></div>
+        <div id="offline" hidden>
+          <span>正在等待连接 NotePro-Next…</span>
+          <button id="btn-launch-main">打开主软件</button>
+        </div>
+        <div id="panel" hidden></div>
       </div>
     </div>
   </div>
 </div>
 <div id="sb-marquee" hidden aria-hidden="true"></div>
 <div id="sb-toast" aria-live="polite"></div>
+<div id="mini-toast"></div>
 <div id="fast-tip" role="tooltip" aria-hidden="true"></div>
+<!-- 教案前端脚本已封存：保留 controller/lessons.js，需要时取消注释即可恢复 -->
+<!-- <script src="lessons.js"></script> -->
 <script src="sidebar.js"></script>
+<script src="controller.js"></script>
 </body>
 </html>
